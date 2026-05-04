@@ -1,0 +1,949 @@
+\documentclass[11pt,a4paper]{article}
+
+% ============================================================
+% PAQUETES
+% ============================================================
+\usepackage[utf8]{inputenc}
+\usepackage[spanish]{babel}
+\usepackage{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\usepackage{caption}
+\usepackage{subcaption}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{multirow}
+\usepackage{longtable}
+
+\geometry{margin=2.5cm}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    urlcolor=blue,
+    citecolor=blue
+}
+
+% ============================================================
+% DATOS DEL DOCUMENTO
+% ============================================================
+\title{
+    \textbf{Práctica 2 de Laboratorio} \\
+    \large Estudio Experimental de Algoritmos de Aprendizaje por Refuerzo en FrozenLake-v1
+}
+
+\author{
+    Marc Rams Estrada \\
+    David Vaquero Durán \\
+    Max Velasco Rajo \\
+    \small Ingeniería Informática -- SID
+}
+
+\date{Mayo 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+En esta práctica se estudia el comportamiento de distintos algoritmos de aprendizaje por refuerzo en el entorno \texttt{FrozenLake-v1} de Gymnasium, operando en modo estocástico mediante \texttt{is\_slippery=True}. El objetivo principal es analizar cómo varía el rendimiento de los agentes al modificar el tamaño del mapa, el grado de estocasticidad del entorno y los hiperparámetros del entrenamiento.
+
+El estudio compara tres métodos: \textbf{Iteración de valor}, \textbf{Estimación directa} y \textbf{Q-Learning}. Para cada algoritmo se evalúan distintos tamaños de mapa, diferentes valores de probabilidad de éxito de la acción escogida por el agente y varias ejecuciones independientes. Las métricas principales son el porcentaje de éxito en evaluación, el tiempo de entrenamiento o cómputo, la estabilidad entre semillas y el episodio o iteración aproximada de convergencia.
+\end{abstract}
+
+\newpage
+\tableofcontents
+\newpage
+
+% ============================================================
+\section{Introducción}
+
+El aprendizaje por refuerzo permite entrenar agentes capaces de tomar decisiones secuenciales mediante la interacción con un entorno. En este tipo de problemas, el agente observa un estado, ejecuta una acción, recibe una recompensa y transita a un nuevo estado. El objetivo es aprender una política que maximice la recompensa acumulada esperada.
+
+En esta práctica se utiliza el entorno \texttt{FrozenLake-v1}, un problema clásico de tipo \emph{grid-world}. El agente debe desplazarse desde una casilla inicial hasta una casilla objetivo evitando caer en agujeros. El entorno resulta especialmente interesante porque puede configurarse en modo estocástico, de forma que la acción escogida por el agente no siempre se ejecuta en la dirección deseada.
+
+El estudio experimental se centra en analizar cómo afectan los siguientes factores al rendimiento de los algoritmos:
+
+\begin{itemize}
+    \item El tamaño del mapa.
+    \item La probabilidad de éxito de la acción seleccionada.
+    \item El número de episodios de entrenamiento.
+    \item Los hiperparámetros de aprendizaje o planificación.
+    \item La estabilidad del algoritmo frente a distintas semillas.
+    \item El coste computacional necesario para obtener una política útil.
+\end{itemize}
+
+% ============================================================
+\section{Descripción del entorno FrozenLake-v1}
+
+\subsection{Estructura del entorno}
+
+El entorno \texttt{FrozenLake-v1} representa un lago congelado mediante una cuadrícula. Cada celda puede corresponder a uno de los siguientes tipos:
+
+\begin{itemize}
+    \item \texttt{S}: estado inicial.
+    \item \texttt{F}: superficie congelada segura.
+    \item \texttt{H}: agujero; si el agente cae en él, el episodio termina.
+    \item \texttt{G}: objetivo final.
+\end{itemize}
+
+El agente debe aprender a alcanzar la casilla objetivo \texttt{G} evitando los agujeros \texttt{H}.
+
+\subsection{Estados y acciones}
+
+El espacio de estados es discreto. Cada posición de la cuadrícula se codifica como un número entero. Por tanto, un mapa \texttt{4x4} tiene 16 estados, mientras que un mapa \texttt{8x8} tiene 64 estados.
+
+El espacio de acciones también es discreto:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{cl}
+\toprule
+\textbf{Acción} & \textbf{Movimiento} \\
+\midrule
+0 & Izquierda \\
+1 & Abajo \\
+2 & Derecha \\
+3 & Arriba \\
+\bottomrule
+\end{tabular}
+\caption{Acciones disponibles en FrozenLake-v1.}
+\label{tab:actions}
+\end{table}
+
+\subsection{Recompensa}
+
+La señal de recompensa por defecto es escasa:
+
+\begin{itemize}
+    \item Recompensa 1 si el agente alcanza el objetivo.
+    \item Recompensa 0 en cualquier otro caso.
+\end{itemize}
+
+Esto hace que el problema sea difícil, especialmente en mapas grandes, ya que el agente solo recibe información positiva si consigue completar correctamente el episodio.
+
+\subsection{Estocasticidad y \texttt{success\_rate}}
+
+En el modo estocástico, configurado mediante \texttt{is\_slippery=True}, la acción elegida por el agente no siempre se ejecuta correctamente. Para estudiar este efecto, se han utilizado tres niveles de probabilidad de éxito:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{cl}
+\toprule
+\textbf{Etiqueta} & \textbf{\texttt{success\_rate}} \\
+\midrule
+Bajo & $0.3333$ \\
+Medio & $0.66$ \\
+Alto & $0.90$ \\
+\bottomrule
+\end{tabular}
+\caption{Niveles de estocasticidad evaluados.}
+\label{tab:success-rates}
+\end{table}
+
+Un valor bajo implica un entorno más incierto, mientras que un valor alto implica que la acción seleccionada por el agente se ejecuta correctamente con mayor frecuencia.
+
+% ============================================================
+\section{Objetivos del estudio experimental}
+
+El objetivo general de la práctica es comparar el comportamiento de distintos métodos de resolución en el entorno \texttt{FrozenLake-v1}.
+
+Los objetivos específicos son:
+
+\begin{itemize}
+    \item Evaluar el rendimiento de los algoritmos en mapas \texttt{4x4} y \texttt{8x8}.
+    \item Analizar el efecto de distintos valores de \texttt{success\_rate}.
+    \item Comparar métodos basados en modelo y métodos libres de modelo.
+    \item Medir la estabilidad de los algoritmos ante distintas semillas.
+    \item Medir el tiempo de entrenamiento o cómputo necesario.
+    \item Estimar la convergencia de cada método.
+    \item Identificar ventajas e inconvenientes de cada algoritmo a medida que aumenta la complejidad del entorno.
+\end{itemize}
+
+% ============================================================
+\section{Hipótesis iniciales}
+
+Antes de ejecutar los experimentos, se plantean las siguientes hipótesis:
+
+\begin{enumerate}
+    \item Al aumentar el tamaño del mapa, el problema será más difícil y el porcentaje de éxito tenderá a disminuir si no se aumenta el esfuerzo de entrenamiento.
+    \item Al aumentar el \texttt{success\_rate}, el entorno será menos estocástico y los agentes deberían aprender políticas más eficaces.
+    \item Los métodos basados en modelo, como iteración de valor, deberían ser más estables si disponen del modelo de transición del entorno.
+    \item Q-Learning necesitará más episodios de entrenamiento que los métodos basados en modelo, especialmente en mapas grandes.
+    \item La estimación directa dependerá fuertemente de la calidad del modelo estimado a partir de las muestras.
+    \item La recompensa escasa dificultará la exploración, sobre todo en Q-Learning y en la estimación directa.
+\end{enumerate}
+
+% ============================================================
+\section{Diseño experimental común}
+
+\subsection{Configuraciones de entorno}
+
+Todos los algoritmos se evalúan, siempre que sea posible, bajo las mismas configuraciones:
+
+\begin{itemize}
+    \item Mapas: \texttt{4x4} y \texttt{8x8}.
+    \item \texttt{success\_rate}: bajo, medio y alto.
+    \item Modo estocástico: \texttt{is\_slippery=True}.
+    \item Recompensa: recompensa por defecto del entorno.
+\end{itemize}
+
+\subsection{Semillas}
+
+Para los algoritmos que dependen de muestreo o exploración, cada configuración se ejecuta con varias semillas:
+
+\[
+\text{Seeds} = \{0, 1, 2, 3, 4\}
+\]
+
+Esto permite estimar la estabilidad de los resultados.
+
+\subsection{Métricas comunes}
+
+Las métricas utilizadas para la comparación son:
+
+\begin{itemize}
+    \item \textbf{Porcentaje de éxito en evaluación}: proporción de episodios de evaluación en los que el agente alcanza la meta.
+    \item \textbf{Tiempo total}: tiempo necesario para entrenar o calcular la política.
+    \item \textbf{Tiempo medio por episodio}: en algoritmos basados en episodios.
+    \item \textbf{Convergencia}: episodio o iteración aproximada en la que se alcanza un criterio de estabilidad.
+    \item \textbf{Desviación estándar}: variabilidad entre ejecuciones con distintas semillas.
+    \item \textbf{Número de ejecuciones convergidas}: número de semillas que satisfacen el criterio definido.
+\end{itemize}
+
+\subsection{Criterio de convergencia}
+
+El criterio de convergencia depende del tipo de algoritmo evaluado, ya que no todos los métodos aprenden la política de la misma forma.
+
+En los métodos basados en modelo, es decir, \textbf{iteración de valor} y \textbf{estimación directa}, la convergencia se mide mediante la variación máxima de la función de valor entre dos iteraciones consecutivas. En cada iteración se calcula:
+
+\[
+\Delta = \max_s |V_{k+1}(s) - V_k(s)|
+\]
+
+Se considera que el algoritmo ha convergido cuando dicha variación es inferior a un umbral prefijado:
+
+\[
+\Delta < \theta
+\]
+
+En los experimentos se ha utilizado:
+
+\[
+\theta = 10^{-10}
+\]
+
+Este criterio mide cuándo la función de valor se ha estabilizado y, por tanto, cuándo la política greedy derivada de ella deja de cambiar de forma significativa.
+
+En el caso de \textbf{Q-Learning}, la convergencia no se mide directamente sobre los episodios de entrenamiento, ya que durante el entrenamiento el agente sigue una política $\epsilon$-greedy. Esto significa que parte de las acciones son aleatorias y, por tanto, la tasa de éxito observada durante el entrenamiento no refleja exactamente la calidad de la política aprendida.
+
+Por este motivo, para Q-Learning se evalúa periódicamente la política greedy inducida por la tabla Q, sin exploración. Es decir, durante estas evaluaciones el agente siempre selecciona:
+
+\[
+a = \arg\max_a Q(s,a)
+\]
+
+Se considera que una ejecución de Q-Learning converge cuando dicha política greedy alcanza al menos un 70\% de éxito en una evaluación intermedia. Para el mapa \texttt{4x4}, la evaluación se realiza cada 1000 episodios de entrenamiento. Para el mapa \texttt{8x8}, la evaluación se realiza cada 5000 episodios. Cada evaluación intermedia utiliza 200 episodios.
+
+De esta forma, la convergencia de Q-Learning mide la calidad de la política aprendida, no el comportamiento exploratorio del agente durante el entrenamiento.
+
+% ============================================================
+% ============================================================
+\section{Algoritmo 1: Iteración de valor}
+
+\subsection{Descripción del algoritmo}
+
+La iteración de valor es un algoritmo de programación dinámica utilizado para resolver procesos de decisión de Markov cuando se dispone del modelo del entorno. A diferencia de Q-Learning, este método no aprende únicamente a partir de la experiencia, sino que utiliza explícitamente las probabilidades de transición $P(s' \mid s,a)$ y las recompensas esperadas del entorno.
+
+El objetivo del algoritmo es calcular una función de valor óptima $V^*(s)$ que estime la recompensa acumulada esperada desde cada estado siguiendo una política óptima. Para ello, se aplica iterativamente la ecuación de optimalidad de Bellman:
+
+\[
+V_{k+1}(s) =
+\max_a
+\sum_{s'} P(s' \mid s,a)
+\left[
+R(s,a,s') + \gamma V_k(s')
+\right]
+\]
+
+donde:
+
+\begin{itemize}
+    \item $s$ es el estado actual.
+    \item $a$ es una acción posible.
+    \item $s'$ es el siguiente estado.
+    \item $P(s' \mid s,a)$ es la probabilidad de transición.
+    \item $R(s,a,s')$ es la recompensa obtenida en la transición.
+    \item $\gamma$ es el factor de descuento.
+\end{itemize}
+
+Una vez calculada la función de valor, se extrae una política greedy seleccionando, para cada estado, la acción que maximiza el valor esperado:
+
+\[
+\pi(s) =
+\arg\max_a
+\sum_{s'} P(s' \mid s,a)
+\left[
+R(s,a,s') + \gamma V(s')
+\right]
+\]
+
+En el caso de \texttt{FrozenLake-v1}, el modelo de transición se obtiene directamente del entorno, mediante la estructura interna \texttt{env.unwrapped.P}. Por tanto, este algoritmo puede planificar usando el modelo exacto del MDP.
+
+\subsection{Hiperparámetros}
+
+Los hiperparámetros utilizados para iteración de valor han sido los siguientes:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lc}
+\toprule
+\textbf{Parámetro} & \textbf{Valor} \\
+\midrule
+$\gamma$ & 0.99 \\
+Umbral de convergencia $\theta$ & $10^{-10}$ \\
+Máximo de iteraciones & 100,000 \\
+Episodios de evaluación & 1,000 \\
+Semillas de evaluación & 0, 1, 2, 3, 4 \\
+\bottomrule
+\end{tabular}
+\caption{Hiperparámetros de iteración de valor.}
+\label{tab:value-iteration-hyperparams}
+\end{table}
+
+Es importante destacar que las semillas no afectan al cálculo de la política, ya que iteración de valor es determinista dado el modelo del entorno. Las semillas se utilizan únicamente para evaluar varias ejecuciones de la misma política en el entorno estocástico.
+
+\subsection{Resultados de iteración de valor}
+
+La Tabla~\ref{tab:value-iteration-results} muestra los resultados agregados obtenidos mediante iteración de valor. Se reporta el porcentaje medio de éxito en evaluación, la desviación estándar entre semillas, el mejor y peor resultado, el número de iteraciones hasta convergencia y el tiempo de planificación.
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lccccccc}
+\toprule
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Éxito medio (\%)} & \textbf{Std (\%)} & \textbf{Mejor (\%)} & \textbf{Peor (\%)} & \textbf{Iteraciones} & \textbf{Tiempo planif. (s)} \\
+\midrule
+4x4 & Bajo  & 72.90 & 0.06 & 73.00 & 72.80 & 571 & 0.015278 \\
+4x4 & Medio & 69.92 & 0.12 & 70.10 & 69.80 & 231 & 0.006106 \\
+4x4 & Alto  & 89.16 & 0.08 & 89.30 & 89.10 & 43  & 0.001230 \\
+8x8 & Bajo  & 62.72 & 0.04 & 62.80 & 62.70 & 662 & 0.081463 \\
+8x8 & Medio & 92.76 & 0.05 & 92.80 & 92.70 & 419 & 0.050090 \\
+8x8 & Alto  & 87.56 & 0.05 & 87.60 & 87.50 & 64  & 0.008050 \\
+\bottomrule
+\end{tabular}
+}
+\caption{Resultados agregados de iteración de valor.}
+\label{tab:value-iteration-results}
+\end{table}
+
+\subsection{Pasos medios durante la evaluación}
+
+Además del porcentaje de éxito, se ha medido el número medio de pasos necesarios durante la evaluación. Esta métrica permite observar no solo si el agente alcanza la meta, sino también la longitud media de las trayectorias generadas por la política aprendida.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lccc}
+\toprule
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Pasos medios} & \textbf{Interpretación} \\
+\midrule
+4x4 & Bajo  & 46.29 & Trayectorias largas por alta estocasticidad \\
+4x4 & Medio & 19.07 & Trayectorias más directas \\
+4x4 & Alto  & 6.61  & Trayectorias muy cortas \\
+8x8 & Bajo  & 71.63 & Trayectorias largas y entorno difícil \\
+8x8 & Medio & 42.44 & Mejor equilibrio entre éxito y recorrido \\
+8x8 & Alto  & 15.95 & Trayectorias muy directas \\
+\bottomrule
+\end{tabular}
+\caption{Número medio de pasos durante la evaluación de iteración de valor.}
+\label{tab:value-iteration-steps}
+\end{table}
+
+\subsection{Análisis de iteración de valor}
+
+Los resultados muestran que iteración de valor obtiene políticas muy estables en todas las configuraciones evaluadas. La desviación estándar del porcentaje de éxito es prácticamente nula en todos los casos, con valores entre 0.04 y 0.12 puntos porcentuales. Esto indica que la política calculada es muy robusta y que las pequeñas diferencias observadas se deben únicamente a la aleatoriedad del entorno durante la evaluación.
+
+En el mapa \texttt{4x4}, el rendimiento aumenta claramente cuando el \texttt{success\_rate} pasa de bajo o medio a alto. Con \texttt{success\_rate} bajo se obtiene un 72.90\% de éxito, con \texttt{success\_rate} medio un 69.92\%, y con \texttt{success\_rate} alto se alcanza un 89.16\%. El caso alto también requiere muchas menos iteraciones para converger, únicamente 43 frente a 571 en el caso bajo.
+
+En el mapa \texttt{8x8}, la tendencia es similar. Con \texttt{success\_rate} bajo, el algoritmo obtiene un 62.72\% de éxito. Al aumentar el \texttt{success\_rate} a medio, el rendimiento sube hasta el 92.76\%, que es el mejor resultado obtenido en esta familia de experimentos. Con \texttt{success\_rate} alto, el éxito medio es del 87.56\%. Aunque este valor es ligeramente inferior al caso medio, sigue siendo un resultado muy alto y estable.
+
+El número de iteraciones necesarias para converger también refleja el efecto de la estocasticidad. En ambos mapas, el caso de \texttt{success\_rate} bajo requiere muchas más iteraciones, mientras que el caso alto converge rápidamente. Esto es coherente con la teoría: cuando las acciones son más fiables, las transiciones son menos inciertas y la función de valor se estabiliza antes.
+
+Respecto al coste computacional, iteración de valor es muy eficiente en estos mapas. Incluso en el mapa \texttt{8x8}, el tiempo de planificación es inferior a una décima de segundo en todos los casos. Esto contrasta con Q-Learning, que necesita decenas de segundos y cientos de miles de episodios para alcanzar rendimientos similares en algunas configuraciones.
+
+Sin embargo, esta ventaja tiene una condición importante: iteración de valor necesita disponer del modelo exacto del entorno. En \texttt{FrozenLake-v1}, dicho modelo es accesible, pero en muchos problemas reales las probabilidades de transición no se conocen de antemano. En esos casos, sería necesario estimarlas, como se hará posteriormente mediante el método de estimación directa.
+
+% ============================================================
+% ============================================================
+\section{Algoritmo 2: Estimación directa}
+
+\subsection{Descripción del algoritmo}
+
+La estimación directa es un método basado en modelo. A diferencia de Q-Learning, que aprende directamente una función de valor acción-estado a partir de la experiencia, este método primero estima explícitamente el modelo del entorno y después planifica sobre dicho modelo.
+
+El objetivo es estimar empíricamente las probabilidades de transición y las recompensas esperadas:
+
+\[
+\hat{P}(s' \mid s,a) =
+\frac{N(s,a,s')}{N(s,a)}
+\]
+
+donde $N(s,a,s')$ representa el número de veces que, al ejecutar la acción $a$ en el estado $s$, se ha observado una transición al estado $s'$, y $N(s,a)$ es el número total de veces que se ha ejecutado la acción $a$ en el estado $s$.
+
+También se estima la recompensa media asociada a cada transición:
+
+\[
+\hat{R}(s,a,s') =
+\frac{\sum r(s,a,s')}{N(s,a,s')}
+\]
+
+Una vez estimados $\hat{P}$ y $\hat{R}$, se aplica iteración de valor sobre el modelo estimado. Por tanto, el método se divide en dos fases:
+
+\begin{enumerate}
+    \item Estimación directa del modelo mediante muestreo de transiciones.
+    \item Planificación mediante iteración de valor sobre el modelo estimado.
+\end{enumerate}
+
+En esta implementación, para garantizar una cobertura completa del modelo, se han muestreado directamente transiciones para cada par estado-acción. De esta forma se evita el problema observado con una exploración puramente episódica, donde ciertos estados o acciones podían quedar sin visitar, especialmente en presencia de estados terminales.
+
+\subsection{Hiperparámetros}
+
+Los hiperparámetros utilizados para la estimación directa han sido los siguientes:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lc}
+\toprule
+\textbf{Parámetro} & \textbf{Valor} \\
+\midrule
+Muestras por par estado-acción & 2,000 \\
+$\gamma$ & 0.99 \\
+Umbral de convergencia $\theta$ & $10^{-10}$ \\
+Máximo de iteraciones de planificación & 100,000 \\
+Episodios de evaluación & 1,000 \\
+Semillas de evaluación & 0, 1, 2, 3, 4 \\
+\bottomrule
+\end{tabular}
+\caption{Hiperparámetros utilizados en la estimación directa.}
+\label{tab:direct-estimation-hyperparams}
+\end{table}
+
+La política se calcula aplicando iteración de valor sobre el modelo estimado. Las semillas afectan al muestreo utilizado para estimar las probabilidades de transición y también a la evaluación posterior de la política en el entorno estocástico.
+
+\subsection{Resultados de estimación directa}
+
+La Tabla~\ref{tab:direct-estimation-results} muestra los resultados agregados obtenidos mediante estimación directa.
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Éxito medio (\%)} & \textbf{Std (\%)} & \textbf{Mejor (\%)} & \textbf{Peor (\%)} & \textbf{Cobertura modelo (\%)} \\
+\midrule
+4x4 & Bajo  & 73.54 & 0.37 & 73.80 & 72.80 & 100.00 \\
+4x4 & Medio & 69.92 & 0.12 & 70.10 & 69.80 & 100.00 \\
+4x4 & Alto  & 89.08 & 0.10 & 89.20 & 88.90 & 100.00 \\
+8x8 & Bajo  & 62.30 & 1.28 & 63.30 & 59.80 & 100.00 \\
+8x8 & Medio & 92.72 & 0.04 & 92.80 & 92.70 & 100.00 \\
+8x8 & Alto  & 87.60 & 0.06 & 87.70 & 87.50 & 100.00 \\
+\bottomrule
+\end{tabular}
+}
+\caption{Resultados agregados de estimación directa.}
+\label{tab:direct-estimation-results}
+\end{table}
+
+\subsection{Calidad del modelo estimado}
+
+Además del rendimiento de la política final, se ha medido la calidad del modelo estimado comparando las probabilidades de transición estimadas con las probabilidades reales del entorno. Esta métrica se utiliza únicamente para análisis experimental, no para calcular la política.
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Error medio de transición} & \textbf{Error máximo medio} & \textbf{Cobertura modelo (\%)} \\
+\midrule
+4x4 & Bajo  & 0.001065 & 0.003750 & 100.00 \\
+4x4 & Medio & 0.000838 & 0.003050 & 100.00 \\
+4x4 & Alto  & 0.000536 & 0.002100 & 100.00 \\
+8x8 & Bajo  & 0.000322 & 0.001092 & 100.00 \\
+8x8 & Medio & 0.000275 & 0.001084 & 100.00 \\
+8x8 & Alto  & 0.000167 & 0.000603 & 100.00 \\
+\bottomrule
+\end{tabular}
+}
+\caption{Calidad del modelo estimado mediante estimación directa.}
+\label{tab:direct-estimation-model-quality}
+\end{table}
+
+Los errores de transición son muy bajos en todas las configuraciones, lo que indica que el modelo estimado aproxima correctamente la dinámica del entorno. Esto explica que los resultados sean muy próximos a los obtenidos con iteración de valor usando el modelo exacto.
+
+\subsection{Tiempo de cómputo y planificación}
+
+La Tabla~\ref{tab:direct-estimation-times} muestra el tiempo medio total del método, separando conceptualmente el coste de estimación y planificación. El tiempo total incluye la fase de muestreo del modelo y la posterior aplicación de iteración de valor sobre el modelo estimado.
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Tiempo total (s)} & \textbf{Tiempo estimación (s)} & \textbf{Tiempo planificación (s)} & \textbf{Iteraciones} \\
+\midrule
+4x4 & Bajo  & 0.82 & 0.66 & 0.16 & 567.20 \\
+4x4 & Medio & 0.73 & 0.67 & 0.07 & 229.00 \\
+4x4 & Alto  & 0.68 & 0.67 & 0.01 & 43.20 \\
+8x8 & Bajo  & 5.86 & 2.72 & 3.14 & 685.40 \\
+8x8 & Medio & 4.52 & 2.63 & 1.89 & 424.60 \\
+8x8 & Alto  & 2.89 & 2.62 & 0.28 & 62.60 \\
+\bottomrule
+\end{tabular}
+}
+\caption{Tiempos e iteraciones de planificación en estimación directa.}
+\label{tab:direct-estimation-times}
+\end{table}
+
+\subsection{Pasos medios durante la evaluación}
+
+También se ha medido el número medio de pasos durante la evaluación de la política obtenida. Esta métrica ayuda a interpretar si el agente alcanza la meta mediante trayectorias cortas o si necesita recorridos largos debido a la estocasticidad.
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lcc}
+\toprule
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Pasos medios} \\
+\midrule
+4x4 & Bajo  & 45.33 \\
+4x4 & Medio & 19.07 \\
+4x4 & Alto  & 6.59 \\
+8x8 & Bajo  & 72.25 \\
+8x8 & Medio & 42.46 \\
+8x8 & Alto  & 15.93 \\
+\bottomrule
+\end{tabular}
+\caption{Número medio de pasos durante la evaluación de estimación directa.}
+\label{tab:direct-estimation-steps}
+\end{table}
+
+\subsection{Análisis de estimación directa}
+
+Los resultados muestran que la estimación directa obtiene un rendimiento muy alto y estable en casi todas las configuraciones. Esto se debe a que el modelo estimado tiene cobertura completa de los pares estado-acción y un error medio de transición muy bajo.
+
+En el mapa \texttt{4x4}, el algoritmo alcanza un 73.54\% de éxito con \texttt{success\_rate} bajo, un 69.92\% con \texttt{success\_rate} medio y un 89.08\% con \texttt{success\_rate} alto. La desviación estándar es baja en los tres casos, lo que indica que el método es estable frente a las distintas semillas de muestreo.
+
+En el mapa \texttt{8x8}, la estimación directa también obtiene resultados sólidos. Con \texttt{success\_rate} bajo alcanza un 62.30\% de éxito. Con \texttt{success\_rate} medio obtiene un 92.72\%, y con \texttt{success\_rate} alto un 87.60\%. Estos valores son muy cercanos a los de iteración de valor, lo que confirma que el modelo estimado reproduce adecuadamente la dinámica del entorno.
+
+En cuanto al coste computacional, la estimación directa es más costosa que la iteración de valor con modelo exacto, ya que necesita una fase previa de muestreo. Sin embargo, sigue siendo mucho más eficiente que Q-Learning en la mayoría de configuraciones. Por ejemplo, en \texttt{8x8} con \texttt{success\_rate} medio, la estimación directa obtiene un 92.72\% de éxito con un tiempo total medio de 4.52 segundos, mientras que Q-Learning requiere más de 54 segundos para un rendimiento similar.
+
+El número de iteraciones de planificación sigue una tendencia similar a la observada en iteración de valor. Los casos con menor \texttt{success\_rate} requieren más iteraciones, mientras que los entornos con acciones más fiables convergen mucho más rápido. En \texttt{8x8}, el caso bajo requiere una media de 685.40 iteraciones, mientras que el caso alto solo necesita 62.60.
+
+La principal ventaja de la estimación directa frente a iteración de valor es que no necesita conocer exactamente el modelo de transición del entorno, sino que puede aproximarlo mediante muestras. No obstante, su rendimiento depende de la calidad y cobertura de dichas muestras. Si la exploración no cubre suficientemente los pares estado-acción, el modelo estimado puede ser incompleto y producir políticas malas. Por ello, en esta implementación se ha usado un muestreo directo por par estado-acción para obtener una estimación robusta.
+
+\subsection{Comparación preliminar con los otros métodos}
+
+La estimación directa se sitúa entre iteración de valor y Q-Learning. Por un lado, comparte con iteración de valor la fase de planificación sobre un modelo. Por otro lado, a diferencia de iteración de valor, dicho modelo no se asume conocido, sino que se estima a partir de muestras.
+
+En comparación con Q-Learning, la estimación directa es mucho más estable. Las desviaciones estándar son muy bajas, especialmente en los casos de \texttt{success\_rate} medio y alto. Además, requiere menos tiempo total para obtener políticas de calidad similar o superior.
+
+En comparación con iteración de valor, la estimación directa obtiene resultados prácticamente equivalentes, pero con un coste adicional debido a la estimación del modelo. Esto confirma que, cuando el modelo estimado es preciso, la planificación posterior permite obtener políticas muy cercanas a las óptimas.
+% ============================================================
+\section{Algoritmo 3: Q-Learning}
+
+\subsection{Descripción del algoritmo}
+
+Q-Learning es un algoritmo de aprendizaje por refuerzo \emph{model-free}, es decir, no necesita conocer explícitamente las probabilidades de transición del entorno. El algoritmo aprende una función de valor acción-estado $Q(s,a)$, que estima la recompensa acumulada esperada al ejecutar una acción $a$ en un estado $s$ y seguir posteriormente la política aprendida.
+
+La actualización utilizada es:
+
+\[
+Q(s,a) \leftarrow Q(s,a) + \alpha \left[
+r + \gamma \max_{a'} Q(s',a') - Q(s,a)
+\right]
+\]
+
+donde:
+
+\begin{itemize}
+    \item $s$ es el estado actual.
+    \item $a$ es la acción ejecutada.
+    \item $r$ es la recompensa recibida.
+    \item $s'$ es el siguiente estado.
+    \item $\alpha$ es la tasa de aprendizaje.
+    \item $\gamma$ es el factor de descuento.
+\end{itemize}
+
+\subsection{Exploración}
+
+Durante el entrenamiento se ha utilizado una estrategia $\epsilon$-greedy. Con probabilidad $\epsilon$, el agente elige una acción aleatoria; con probabilidad $1-\epsilon$, elige la acción con mayor valor Q.
+
+El valor de $\epsilon$ se reduce progresivamente mediante un factor de decaimiento:
+
+\[
+\epsilon \leftarrow \max(\epsilon_{\min}, \epsilon \cdot \epsilon_{\text{decay}})
+\]
+
+Esto permite que el agente explore ampliamente al principio y explote progresivamente la política aprendida.
+
+\subsection{Hiperparámetros de Q-Learning}
+
+Los hiperparámetros finales utilizados han sido los siguientes:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lc}
+\toprule
+\textbf{Parámetro} & \textbf{Valor} \\
+\midrule
+$\alpha$ & 0.05 \\
+$\gamma$ & 0.99 \\
+$\epsilon$ inicial & 1.0 \\
+$\epsilon$ mínimo & 0.05 \\
+Decay de $\epsilon$ & 0.99998 \\
+Episodios en \texttt{4x4} & 50,000 \\
+Episodios en \texttt{8x8} & 300,000 \\
+Episodios de evaluación final & 1,000 \\
+Episodios por evaluación de convergencia & 200 \\
+Intervalo de evaluación en \texttt{4x4} & 1,000 episodios \\
+Intervalo de evaluación en \texttt{8x8} & 5,000 episodios \\
+Umbral de convergencia & 70\% de éxito en política greedy \\
+Semillas & 0, 1, 2, 3, 4 \\
+\bottomrule
+\end{tabular}
+\caption{Hiperparámetros utilizados en los experimentos de Q-Learning.}
+\label{tab:qlearning-hyperparams}
+\end{table}
+
+
+\subsection{Resultados de Q-Learning}
+
+La Tabla~\ref{tab:qlearning-results} muestra los resultados agregados obtenidos para Q-Learning. Cada configuración se ha ejecutado con cinco semillas distintas. La columna de convergencia indica cuántas de las cinco ejecuciones alcanzaron el umbral de éxito definido durante las evaluaciones periódicas sin exploración.
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Éxito medio (\%)} & \textbf{Std (\%)} & \textbf{Mejor (\%)} & \textbf{Peor (\%)} & \textbf{Convergidas} \\
+\midrule
+4x4 & Bajo  & 71.34 & 3.94  & 73.80 & 63.50 & 5/5 \\
+4x4 & Medio & 69.50 & 2.82  & 73.10 & 64.40 & 5/5 \\
+4x4 & Alto  & 61.12 & 34.44 & 89.10 & 10.70 & 5/5 \\
+8x8 & Bajo  & 57.16 & 4.93  & 62.50 & 51.20 & 2/5 \\
+8x8 & Medio & 92.70 & 0.37  & 93.10 & 92.20 & 5/5 \\
+8x8 & Alto  & 86.96 & 0.68  & 87.70 & 85.80 & 5/5 \\
+\bottomrule
+\end{tabular}
+}
+\caption{Resultados agregados de Q-Learning.}
+\label{tab:qlearning-results}
+\end{table}
+
+\subsection{Tiempos de entrenamiento de Q-Learning}
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Tiempo medio (s)} & \textbf{Mejor tiempo (s)} & \textbf{Peor tiempo (s)} \\
+\midrule
+4x4 & Bajo  & 4.17  & 4.15  & 4.19 \\
+4x4 & Medio & 3.66  & 3.51  & 3.79 \\
+4x4 & Alto  & 2.89  & 2.80  & 2.97 \\
+8x8 & Bajo  & 86.10 & 85.79 & 86.77 \\
+8x8 & Medio & 54.40 & 54.07 & 54.78 \\
+8x8 & Alto  & 36.29 & 36.03 & 36.62 \\
+\bottomrule
+\end{tabular}
+}
+\caption{Tiempos medios de entrenamiento para Q-Learning.}
+\label{tab:qlearning-times}
+\end{table}
+
+\subsection{Convergencia de Q-Learning}
+
+En esta versión de los experimentos, la convergencia no se ha medido utilizando directamente los episodios de entrenamiento, ya que durante el entrenamiento el agente sigue una política $\epsilon$-greedy y, por tanto, parte de sus acciones son aleatorias. Para obtener una medida más representativa de la calidad real de la política aprendida, se ha evaluado periódicamente la política greedy inducida por la tabla Q, sin exploración.
+
+La convergencia se considera alcanzada cuando la política greedy obtiene al menos un 70\% de éxito en una evaluación intermedia. Para el mapa \texttt{4x4}, la política se evalúa cada 1000 episodios. Para el mapa \texttt{8x8}, la evaluación se realiza cada 5000 episodios.
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Episodio medio de convergencia} & \textbf{Éxito medio en convergencia (\%)} & \textbf{Runs convergidas} \\
+\midrule
+4x4 & Bajo  & 6400   & 71.00 & 5/5 \\
+4x4 & Medio & 8800   & 72.80 & 5/5 \\
+4x4 & Alto  & 1000   & 81.80 & 5/5 \\
+8x8 & Bajo  & 105000 & 70.50 & 2/5 \\
+8x8 & Medio & 19000  & 82.30 & 5/5 \\
+8x8 & Alto  & 5000   & 88.90 & 5/5 \\
+\bottomrule
+\end{tabular}
+}
+\caption{Convergencia observada durante el entrenamiento de Q-Learning mediante evaluaciones greedy periódicas.}
+\label{tab:qlearning-convergence}
+\end{table}
+
+\subsection{Análisis de Q-Learning}
+
+Los resultados muestran que Q-Learning es capaz de aprender políticas útiles en \texttt{FrozenLake-v1} en modo estocástico. El algoritmo obtiene buenos resultados en varias configuraciones, aunque su comportamiento depende claramente del tamaño del mapa, del nivel de estocasticidad y de la semilla utilizada.
+
+En el mapa \texttt{4x4}, las configuraciones con \texttt{success\_rate} bajo y medio presentan resultados relativamente estables, con éxitos medios del 71.34\% y 69.50\%, respectivamente. Además, las cinco semillas convergen en ambos casos. Sin embargo, el caso de \texttt{success\_rate} alto muestra una desviación estándar muy elevada, de 34.44 puntos porcentuales. Esto indica que algunas ejecuciones aprenden una política muy buena, cercana al 89\% de éxito, mientras que otras quedan atrapadas en políticas claramente subóptimas. Por tanto, aunque el entorno sea más determinista, Q-Learning sigue siendo sensible a la exploración inicial y a la aleatoriedad de la experiencia recogida.
+
+En el mapa \texttt{8x8}, el comportamiento es más informativo desde el punto de vista de escalabilidad. Con \texttt{success\_rate} bajo, el éxito medio es del 57.16\% y solo 2 de las 5 ejecuciones alcanzan el umbral de convergencia. Este resultado es coherente con la dificultad del caso: el mapa es más grande, la recompensa sigue siendo escasa y la acción seleccionada tiene una probabilidad baja de ejecutarse correctamente. En cambio, para \texttt{success\_rate} medio y alto, el algoritmo converge en las cinco semillas y obtiene resultados muy estables. El mejor resultado medio aparece con \texttt{success\_rate} medio, alcanzando un 92.70\% de éxito, mientras que con \texttt{success\_rate} alto se obtiene un 86.96\%.
+
+Respecto al tiempo de entrenamiento, el tamaño del mapa tiene un impacto claro. En \texttt{4x4}, los entrenamientos duran entre 2.89 y 4.17 segundos de media. En \texttt{8x8}, los tiempos aumentan considerablemente, llegando hasta 86.10 segundos en el caso de \texttt{success\_rate} bajo. Esto confirma que Q-Learning escala peor a medida que aumenta el espacio de estados y que requiere más interacción con el entorno para aprender políticas útiles.
+
+La nueva medición de convergencia mediante evaluaciones periódicas sin exploración permite interpretar mejor los resultados. En \texttt{4x4}, todas las configuraciones convergen, algo que no se observaba cuando la convergencia se medía directamente sobre episodios de entrenamiento con $\epsilon$-greedy. Esto confirma que la política aprendida era buena, pero que la exploración durante el entrenamiento contaminaba la métrica anterior. En \texttt{8x8}, la convergencia es especialmente rápida para \texttt{success\_rate} alto, con una media de 5000 episodios, mientras que en \texttt{success\_rate} bajo solo convergen dos ejecuciones y lo hacen mucho más tarde, alrededor del episodio 105000.
+
+En conjunto, Q-Learning ofrece buenos resultados, pero requiere una parametrización cuidadosa. La tasa de aprendizaje, el decaimiento de $\epsilon$ y el número de episodios son factores críticos para evitar políticas subóptimas. Además, los resultados muestran que la evaluación de convergencia debe realizarse sobre la política greedy, sin exploración, para reflejar correctamente la calidad de la política aprendida.
+
+% ============================================================
+\section{Comparación global de algoritmos}
+
+\subsection{Comparación de porcentaje de éxito}
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tabular}{llccc}
+\toprule
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Iteración de valor} & \textbf{Estimación directa} & \textbf{Q-Learning} \\
+\midrule
+4x4 & Bajo  & 72.90 & 73.54 & 71.34 \\
+4x4 & Medio & 69.92 & 69.92 & 69.50 \\
+4x4 & Alto  & 89.16 & 89.08 & 61.12 \\
+8x8 & Bajo  & 62.72 & 62.30 & 57.16 \\
+8x8 & Medio & 92.76 & 92.72 & 92.70 \\
+8x8 & Alto  & 87.56 & 87.60 & 86.96 \\
+\bottomrule
+\end{tabular}
+}
+\caption{Comparación global del porcentaje medio de éxito por algoritmo.}
+\label{tab:global-success-comparison}
+\end{table}
+
+\subsection{Comparación de tiempo de cómputo}
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tabular}{llccc}
+\toprule
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Iteración de valor} & \textbf{Estimación directa} & \textbf{Q-Learning} \\
+\midrule
+4x4 & Bajo  & 0.015278 & 0.82 & 4.17 \\
+4x4 & Medio & 0.006106 & 0.73 & 3.66 \\
+4x4 & Alto  & 0.001230 & 0.68 & 2.89 \\
+8x8 & Bajo  & 0.081463 & 5.86 & 86.10 \\
+8x8 & Medio & 0.050090 & 4.52 & 54.40 \\
+8x8 & Alto  & 0.008050 & 2.89 & 36.29 \\
+\bottomrule
+\end{tabular}
+}
+\caption{Comparación global de tiempo medio de entrenamiento o cómputo por algoritmo.}
+\label{tab:global-time-comparison}
+\end{table}
+
+\subsection{Comparación gráfica}
+
+La Figura~\ref{fig:success-comparison} muestra la comparación visual del porcentaje medio de éxito obtenido por cada algoritmo en las distintas configuraciones del entorno.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{success_comparison.png}
+\caption{Comparación del porcentaje medio de éxito por algoritmo.}
+\label{fig:success-comparison}
+\end{figure}
+
+La Figura~\ref{fig:time-comparison} muestra la comparación del tiempo medio de cómputo. Se utiliza escala logarítmica porque los tiempos de los algoritmos difieren en varios órdenes de magnitud.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{time_comparison_log.png}
+\caption{Comparación del tiempo medio de entrenamiento o cómputo por algoritmo en escala logarítmica.}
+\label{fig:time-comparison}
+\end{figure}
+
+\subsection{Comparación cualitativa}
+
+Los tres algoritmos presentan comportamientos claramente diferenciados. Iteración de valor obtiene políticas muy estables y con un coste computacional extremadamente bajo, pero parte de una ventaja importante: dispone del modelo exacto del entorno. Por este motivo, sus resultados representan una referencia cercana al rendimiento óptimo alcanzable en cada configuración.
+
+La estimación directa obtiene resultados prácticamente equivalentes a los de iteración de valor. Esto indica que el modelo estimado mediante muestreo reproduce correctamente la dinámica del entorno. Su principal diferencia respecto a iteración de valor es el coste adicional de estimar el modelo. Aun así, este coste sigue siendo muy inferior al de Q-Learning en mapas grandes.
+
+Q-Learning, en cambio, no necesita conocer ni estimar explícitamente el modelo del entorno. Esta es su principal ventaja conceptual. Sin embargo, necesita muchos más episodios de interacción para aprender una política competitiva. Además, presenta mayor sensibilidad a la semilla y a los hiperparámetros, especialmente en configuraciones como \texttt{4x4} con \texttt{success\_rate} alto, donde la desviación estándar es muy elevada.
+
+En términos de rendimiento final, los tres métodos son competitivos en algunas configuraciones, especialmente en \texttt{8x8} con \texttt{success\_rate} medio. Sin embargo, desde el punto de vista de estabilidad y eficiencia, los métodos basados en modelo son claramente superiores cuando el modelo real está disponible o puede estimarse con buena cobertura.
+
+% ============================================================
+\section{Discusión general}
+
+Los resultados experimentales confirman varias de las hipótesis iniciales. En primer lugar, el aumento del tamaño del mapa incrementa la complejidad del problema, especialmente para Q-Learning. Este algoritmo necesita muchos más episodios en \texttt{8x8} que en \texttt{4x4}, y aun así presenta mayor variabilidad en algunas configuraciones. En cambio, iteración de valor y estimación directa escalan mejor en estos tamaños de mapa porque realizan planificación sobre un modelo.
+
+Respecto al efecto del \texttt{success\_rate}, se observa que los casos con acciones más fiables suelen requerir menos iteraciones de planificación y menos tiempo de entrenamiento. Esto es especialmente claro en iteración de valor y estimación directa, donde el número de iteraciones disminuye notablemente al pasar de \texttt{success\_rate} bajo a alto. En Q-Learning también se observa una reducción del tiempo de convergencia en \texttt{8x8}.
+
+Un resultado interesante es que el mejor porcentaje de éxito no siempre aparece con \texttt{success\_rate} alto. En el mapa \texttt{8x8}, los tres algoritmos obtienen su mejor rendimiento con \texttt{success\_rate} medio. Esto puede deberse a que cierto grado de estocasticidad permite que las políticas sean menos dependientes de trayectorias muy concretas, mientras que un entorno casi determinista puede favorecer políticas más cortas pero no necesariamente con mayor probabilidad final de éxito.
+
+La comparación entre métodos basados en modelo y métodos libres de modelo muestra una diferencia clara. Iteración de valor y estimación directa son mucho más estables y eficientes. Q-Learning tiene la ventaja de no requerir modelo, pero necesita mucha más interacción con el entorno. Esta diferencia es especialmente relevante en entornos con recompensa escasa, como FrozenLake, donde el agente recibe recompensa positiva solo al alcanzar la meta.
+
+La estimación directa muestra un comportamiento muy próximo a iteración de valor. Esto se explica porque el modelo estimado tiene cobertura completa y un error de transición muy bajo. Por tanto, una vez estimado correctamente el modelo, la planificación produce políticas casi equivalentes a las obtenidas con el modelo exacto.
+
+En conjunto, los experimentos muestran que la disponibilidad del modelo es un factor decisivo. Si el modelo exacto está disponible, iteración de valor es la opción más eficiente. Si el modelo no está disponible pero se puede estimar con buena cobertura, la estimación directa ofrece un compromiso muy sólido. Si no se dispone de modelo ni de una forma directa de estimarlo, Q-Learning sigue siendo aplicable, pero requiere más episodios, más ajuste de hiperparámetros y presenta mayor variabilidad.
+
+% ============================================================
+\section{Conclusiones}
+
+A partir de los experimentos realizados, se pueden extraer las siguientes conclusiones:
+
+\begin{itemize}
+    \item Los tres algoritmos son capaces de obtener políticas útiles en \texttt{FrozenLake-v1} en modo estocástico.
+    \item Iteración de valor es el método más eficiente cuando el modelo exacto del entorno está disponible.
+    \item La estimación directa obtiene resultados muy similares a iteración de valor cuando el modelo estimado tiene buena cobertura y bajo error de transición.
+    \item Q-Learning es el método más general, ya que no necesita conocer ni estimar explícitamente el modelo, pero requiere muchos más episodios de entrenamiento.
+    \item Los métodos basados en modelo presentan una estabilidad mucho mayor entre ejecuciones.
+    \item El aumento del tamaño del mapa incrementa claramente el coste de entrenamiento, especialmente en Q-Learning.
+    \item El \texttt{success\_rate} afecta tanto al rendimiento final como al tiempo de convergencia. En general, una mayor fiabilidad de las acciones reduce el número de iteraciones o episodios necesarios.
+    \item En algunas configuraciones, especialmente en \texttt{8x8}, el mejor rendimiento se obtiene con \texttt{success\_rate} medio y no con el valor más alto.
+    \item La recompensa escasa de FrozenLake dificulta especialmente el aprendizaje libre de modelo, ya que el agente recibe poca señal durante la exploración.
+\end{itemize}
+
+Como recomendación general, si el modelo del entorno está disponible, iteración de valor es la opción preferible. Si el modelo no está disponible pero puede estimarse con suficientes muestras, la estimación directa es una alternativa muy competitiva. Q-Learning resulta más adecuado cuando no se dispone de modelo, aunque requiere una parametrización cuidadosa y un número elevado de episodios.
+
+% ============================================================
+\appendix
+
+\section{Configuración experimental utilizada para Q-Learning}
+
+\begin{verbatim}
+MAPS = ["4x4", "8x8"]
+
+SUCCESS_RATES = {
+    "bajo": 1.0 / 3.0,
+    "medio": 0.66,
+    "alto": 0.90,
+}
+
+SEEDS = [0, 1, 2, 3, 4]
+
+
+EVAL_EPISODES = 1_000
+
+CONVERGENCE_EVAL_EPISODES = 200
+
+EVAL_INTERVAL_BY_MAP = {
+    "4x4": 1_000,
+    "8x8": 5_000,
+}
+
+ALPHA = 0.05
+GAMMA = 0.99
+EPSILON_START = 1.0
+EPSILON_MIN = 0.05
+EPSILON_DECAY = 0.99998
+
+CONVERGENCE_THRESHOLD = 0.70
+\end{verbatim}
+
+\section{Configuración experimental utilizada para iteración de valor}
+
+\begin{verbatim}
+GAMMA = 0.99
+THETA = 1e-10
+MAX_ITERATIONS = 100_000
+EVAL_EPISODES = 1_000
+SEEDS = [0, 1, 2, 3, 4]
+\end{verbatim}
+
+\section{Configuración experimental utilizada para estimación directa}
+
+\begin{verbatim}
+SAMPLES_PER_STATE_ACTION = 2_000
+GAMMA = 0.99
+THETA = 1e-10
+MAX_VALUE_ITERATIONS = 100_000
+EVAL_EPISODES = 1_000
+SEEDS = [0, 1, 2, 3, 4]
+\end{verbatim}
+
+\section{Estructura final del repositorio}
+
+La estructura del repositorio contiene los scripts de implementación de los algoritmos, los resultados experimentales organizados por método, y las figuras generadas para el análisis comparativo.
+
+\begin{verbatim}
+project/
+|
+|-- q_learning.py                    # Implementación de Q-Learning
+|-- value_iteration.py               # Implementación de iteración de valor
+|-- model_based.py                   # Implementación de estimación directa
+|-- plot_results.py                  # Script para generar gráficas comparativas
+|-- informe.tex                      # Documento LaTeX del informe
+|
+|-- figures/                         # Gráficas generadas
+|   |-- success_comparison.png
+|   |-- time_comparison_log.png
+|
+|-- results/                         # Resúmenes agregados de todos los métodos
+|   |-- qlearning_summary_results.csv
+|   |-- value_iteration_summary_results.csv
+|   |-- model_based_summary_results.csv
+|
+|-- results_qlearning_final/         # Resultados detallados de Q-Learning
+|   |-- qlearning_individual_results.csv
+|   |-- qlearning_summary_results.csv
+|   |-- qlearning_individual_results.json
+|   |-- qlearning_summary_results.json
+|   |-- history_qlearning_{mapa}_{sr}_seed{n}.csv
+|   |-- eval_history_qlearning_{mapa}_{sr}_seed{n}.csv
+|   |-- training_history_qlearning_{mapa}_{sr}_seed{n}.csv
+|
+|-- results_value_iteration/         # Resultados detallados de iteración de valor
+|   |-- value_iteration_individual_results.csv
+|   |-- value_iteration_summary_results.csv
+|   |-- value_iteration_individual_results.json
+|   |-- value_iteration_summary_results.json
+|   |-- policy_value_iteration_{mapa}_{sr}.csv
+|   |-- delta_history_value_iteration_{mapa}_{sr}.csv
+|
+|-- results_model_based/             # Resultados detallados de estimación directa
+|   |-- model_based_individual_results.csv
+|   |-- model_based_summary_results.csv
+|   |-- model_based_individual_results.json
+|   |-- model_based_summary_results.json
+|   |-- policy_model_based_{mapa}_{sr}_seed{n}.csv
+|   |-- delta_history_model_based_{mapa}_{sr}_seed{n}.csv
+|   |-- exploration_history_model_based_{mapa}_{sr}_seed{n}.csv
+|   |-- transition_counts_model_based_{mapa}_{sr}_seed{n}.csv
+|   |-- state_action_counts_model_based_{mapa}_{sr}_seed{n}.csv
+|
+|-- venv/                            # Entorno virtual de Python
+\end{verbatim}
+
+\subsection{Descripción de archivos principales}
+
+\begin{itemize}
+    \item \textbf{q\_learning.py}: Implementa el algoritmo Q-Learning con exploración $\epsilon$-greedy, evaluaciones periódicas de convergencia y guardado de historiales de entrenamiento.
+    
+    \item \textbf{value\_iteration.py}: Implementa iteración de valor usando el modelo exacto del entorno. Guarda el historial de convergencia (delta) y las políticas calculadas.
+    
+    \item \textbf{model\_based.py}: Implementa estimación directa mediante muestreo de transiciones y posterior planificación con iteración de valor sobre el modelo estimado.
+    
+    \item \textbf{plot\_results.py}: Script para generar las gráficas comparativas de porcentaje de éxito y tiempo de cómputo a partir de los archivos CSV de resumen.
+    
+    \item \textbf{results/}: Contiene los archivos CSV de resumen agregados de los tres métodos, utilizados para la comparación global.
+    
+    \item \textbf{results\_qlearning\_final/}: Contiene todos los resultados individuales de Q-Learning, incluyendo historiales de entrenamiento, evaluaciones periódicas y métricas por semilla.
+    
+    \item \textbf{results\_value\_iteration/}: Contiene los resultados de iteración de valor, incluyendo políticas calculadas e historiales de convergencia.
+    
+    \item \textbf{results\_model\_based/}: Contiene los resultados de estimación directa, incluyendo políticas, historiales de exploración, conteos de transiciones y métricas de calidad del modelo estimado.
+    
+    \item \textbf{figures/}: Contiene las gráficas generadas para el análisis comparativo incluidas en el informe.
+\end{itemize}
+
+\end{document}
