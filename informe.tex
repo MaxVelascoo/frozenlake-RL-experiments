@@ -10,6 +10,7 @@
 \usepackage{booktabs}
 \usepackage{float}
 \usepackage{amsmath}
+\usepackage{amsfonts}
 \usepackage{hyperref}
 \usepackage{caption}
 \usepackage{subcaption}
@@ -51,7 +52,7 @@
 \begin{abstract}
 En esta práctica se estudia el comportamiento de distintos algoritmos de aprendizaje por refuerzo en el entorno \texttt{FrozenLake-v1} de Gymnasium, operando en modo estocástico mediante \texttt{is\_slippery=True}. El objetivo principal es analizar cómo varía el rendimiento de los agentes al modificar el tamaño del mapa, el grado de estocasticidad del entorno y los hiperparámetros del entrenamiento.
 
-El estudio compara tres métodos: \textbf{Iteración de valor}, \textbf{Estimación directa} y \textbf{Q-Learning}. Para cada algoritmo se evalúan distintos tamaños de mapa, diferentes valores de probabilidad de éxito de la acción escogida por el agente y varias ejecuciones independientes. Las métricas principales son el porcentaje de éxito en evaluación, el tiempo de entrenamiento o cómputo, la estabilidad entre semillas y el episodio o iteración aproximada de convergencia.
+El estudio compara cuatro métodos: \textbf{Iteración de valor}, \textbf{Estimación directa}, \textbf{Q-Learning} y \textbf{REINFORCE}. Para cada algoritmo se evalúan distintos tamaños de mapa, diferentes valores de probabilidad de éxito de la acción escogida por el agente y varias ejecuciones independientes. Las métricas principales son el porcentaje de éxito en evaluación, el tiempo de entrenamiento o cómputo, la estabilidad entre seeds y el episodio o iteración aproximada de convergencia.
 \end{abstract}
 
 \newpage
@@ -72,7 +73,7 @@ El estudio experimental se centra en analizar cómo afectan los siguientes facto
     \item La probabilidad de éxito de la acción seleccionada.
     \item El número de episodios de entrenamiento.
     \item Los hiperparámetros de aprendizaje o planificación.
-    \item La estabilidad del algoritmo frente a distintas semillas.
+    \item La estabilidad del algoritmo frente a distintas seeds.
     \item El coste computacional necesario para obtener una política útil.
 \end{itemize}
 
@@ -157,7 +158,7 @@ Los objetivos específicos son:
     \item Evaluar el rendimiento de los algoritmos en mapas \texttt{4x4} y \texttt{8x8}.
     \item Analizar el efecto de distintos valores de \texttt{success\_rate}.
     \item Comparar métodos basados en modelo y métodos libres de modelo.
-    \item Medir la estabilidad de los algoritmos ante distintas semillas.
+    \item Medir la estabilidad de los algoritmos ante distintas seeds.
     \item Medir el tiempo de entrenamiento o cómputo necesario.
     \item Estimar la convergencia de cada método.
     \item Identificar ventajas e inconvenientes de cada algoritmo a medida que aumenta la complejidad del entorno.
@@ -174,7 +175,9 @@ Antes de ejecutar los experimentos, se plantean las siguientes hipótesis:
     \item Los métodos basados en modelo, como iteración de valor, deberían ser más estables si disponen del modelo de transición del entorno.
     \item Q-Learning necesitará más episodios de entrenamiento que los métodos basados en modelo, especialmente en mapas grandes.
     \item La estimación directa dependerá fuertemente de la calidad del modelo estimado a partir de las muestras.
-    \item La recompensa escasa dificultará la exploración, sobre todo en Q-Learning y en la estimación directa.
+    \item La recompensa escasa dificultará la exploración de los métodos que interactúan directamente con el entorno, sobre todo en Q-Learning, estimación directa y REINFORCE.
+    \item REINFORCE, al ser un método de gradiente de política tabular, requerirá un volumen de experiencia considerablemente mayor a Q-Learning y mostrará una alta variabilidad entre ejecuciones debido a la gran inestabilidad del gradiente cuando la recompensa es tan esporádica.
+    \item La exploración intrínseca de REINFORCE mediante su política \emph{softmax} lo hará muy sensible a la estocasticidad del propio entorno, dependiendo fuertemente de un \texttt{success\_rate} alto para lograr estabilizarse y convergir.
 \end{enumerate}
 
 % ============================================================
@@ -191,9 +194,9 @@ Todos los algoritmos se evalúan, siempre que sea posible, bajo las mismas confi
     \item Recompensa: recompensa por defecto del entorno.
 \end{itemize}
 
-\subsection{Semillas}
+\subsection{seeds}
 
-Para los algoritmos que dependen de muestreo o exploración, cada configuración se ejecuta con varias semillas:
+Para los algoritmos que dependen de muestreo o exploración, cada configuración se ejecuta con varias seeds:
 
 \[
 \text{Seeds} = \{0, 1, 2, 3, 4\}
@@ -210,8 +213,8 @@ Las métricas utilizadas para la comparación son:
     \item \textbf{Tiempo total}: tiempo necesario para entrenar o calcular la política.
     \item \textbf{Tiempo medio por episodio}: en algoritmos basados en episodios.
     \item \textbf{Convergencia}: episodio o iteración aproximada en la que se alcanza un criterio de estabilidad.
-    \item \textbf{Desviación estándar}: variabilidad entre ejecuciones con distintas semillas.
-    \item \textbf{Número de ejecuciones convergidas}: número de semillas que satisfacen el criterio definido.
+    \item \textbf{Desviación estándar}: variabilidad entre ejecuciones con distintas seeds.
+    \item \textbf{Número de ejecuciones convergidas}: número de seeds que satisfacen el criterio definido.
 \end{itemize}
 
 \subsection{Criterio de convergencia}
@@ -249,6 +252,23 @@ a = \arg\max_a Q(s,a)
 Se considera que una ejecución de Q-Learning converge cuando dicha política greedy alcanza al menos un 70\% de éxito en una evaluación intermedia. Para el mapa \texttt{4x4}, la evaluación se realiza cada 1000 episodios de entrenamiento. Para el mapa \texttt{8x8}, la evaluación se realiza cada 5000 episodios. Cada evaluación intermedia utiliza 200 episodios.
 
 De esta forma, la convergencia de Q-Learning mide la calidad de la política aprendida, no el comportamiento exploratorio del agente durante el entrenamiento.
+
+Finalmente, para el algoritmo \textbf{REINFORCE}, el criterio de convergencia sigue una lógica similar al de Q-Learning, adaptada a la naturaleza de los métodos de gradiente de política. Dado que REINFORCE optimiza una política estocástica $\pi_\theta(a \mid s)$, el rendimiento durante el entrenamiento está sujeto al ruido del muestreo de acciones.
+
+Para determinar la convergencia, se evalúa periódicamente la \textbf{política greedy} inducida por los parámetros $\theta$ aprendidos hasta ese momento. En esta evaluación, el agente no muestrea la distribución \emph{softmax}, sino que selecciona la acción con mayor peso paramétrico:
+
+\[
+a = \arg\max_a \theta_{s,a}
+\]
+
+Se considera que una ejecución de REINFORCE ha convergido cuando esta política alcanza el umbral de éxito del 70\% (\texttt{CONVERGENCE\_THRESHOLD} = 0.70). Debido a que este algoritmo requiere un número de episodios mucho mayor que Q-Learning para estabilizar el gradiente, los intervalos de evaluación son más amplios para optimizar el tiempo de cómputo:
+
+\begin{itemize}
+    \item Para el mapa \texttt{4x4}, la evaluación se realiza cada 2000 episodios de entrenamiento.
+    \item Para el mapa \texttt{8x8}, la evaluación se realiza cada 10000 episodios de entrenamiento.
+\end{itemize}
+
+Al igual que en los casos anteriores, cada evaluación de convergencia se calcula sobre un bloque de 200 episodios independientes. Este criterio permite identificar el momento en el que el vector de parámetros $\theta$ ha logrado capturar una estructura de decisión lo suficientemente robusta como para superar el entorno, independientemente de la estocasticidad que el algoritmo mantiene durante su fase de aprendizaje.
 
 % ============================================================
 % ============================================================
@@ -307,18 +327,18 @@ $\gamma$ & 0.99 \\
 Umbral de convergencia $\theta$ & $10^{-10}$ \\
 Máximo de iteraciones & 100,000 \\
 Episodios de evaluación & 1,000 \\
-Semillas de evaluación & 0, 1, 2, 3, 4 \\
+seeds de evaluación & 0, 1, 2, 3, 4 \\
 \bottomrule
 \end{tabular}
 \caption{Hiperparámetros de iteración de valor.}
 \label{tab:value-iteration-hyperparams}
 \end{table}
 
-Es importante destacar que las semillas no afectan al cálculo de la política, ya que iteración de valor es determinista dado el modelo del entorno. Las semillas se utilizan únicamente para evaluar varias ejecuciones de la misma política en el entorno estocástico.
+Es importante destacar que las seeds no afectan al cálculo de la política, ya que iteración de valor es determinista dado el modelo del entorno. Las seeds se utilizan únicamente para evaluar varias ejecuciones de la misma política en el entorno estocástico.
 
 \subsection{Resultados de iteración de valor}
 
-La Tabla~\ref{tab:value-iteration-results} muestra los resultados agregados obtenidos mediante iteración de valor. Se reporta el porcentaje medio de éxito en evaluación, la desviación estándar entre semillas, el mejor y peor resultado, el número de iteraciones hasta convergencia y el tiempo de planificación.
+La Tabla~\ref{tab:value-iteration-results} muestra los resultados agregados obtenidos mediante iteración de valor. Se reporta el porcentaje medio de éxito en evaluación, la desviación estándar entre seeds, el mejor y peor resultado, el número de iteraciones hasta convergencia y el tiempo de planificación.
 
 \begin{table}[H]
 \centering
@@ -424,14 +444,14 @@ $\gamma$ & 0.99 \\
 Umbral de convergencia $\theta$ & $10^{-10}$ \\
 Máximo de iteraciones de planificación & 100,000 \\
 Episodios de evaluación & 1,000 \\
-Semillas de evaluación & 0, 1, 2, 3, 4 \\
+seeds de evaluación & 0, 1, 2, 3, 4 \\
 \bottomrule
 \end{tabular}
 \caption{Hiperparámetros utilizados en la estimación directa.}
 \label{tab:direct-estimation-hyperparams}
 \end{table}
 
-La política se calcula aplicando iteración de valor sobre el modelo estimado. Las semillas afectan al muestreo utilizado para estimar las probabilidades de transición y también a la evaluación posterior de la política en el entorno estocástico.
+La política se calcula aplicando iteración de valor sobre el modelo estimado. Las seeds afectan al muestreo utilizado para estimar las probabilidades de transición y también a la evaluación posterior de la política en el entorno estocástico.
 
 \subsection{Resultados de estimación directa}
 
@@ -533,7 +553,7 @@ También se ha medido el número medio de pasos durante la evaluación de la pol
 
 Los resultados muestran que la estimación directa obtiene un rendimiento muy alto y estable en casi todas las configuraciones. Esto se debe a que el modelo estimado tiene cobertura completa de los pares estado-acción y un error medio de transición muy bajo.
 
-En el mapa \texttt{4x4}, el algoritmo alcanza un 73.54\% de éxito con \texttt{success\_rate} bajo, un 69.92\% con \texttt{success\_rate} medio y un 89.08\% con \texttt{success\_rate} alto. La desviación estándar es baja en los tres casos, lo que indica que el método es estable frente a las distintas semillas de muestreo.
+En el mapa \texttt{4x4}, el algoritmo alcanza un 73.54\% de éxito con \texttt{success\_rate} bajo, un 69.92\% con \texttt{success\_rate} medio y un 89.08\% con \texttt{success\_rate} alto. La desviación estándar es baja en los tres casos, lo que indica que el método es estable frente a las distintas seeds de muestreo.
 
 En el mapa \texttt{8x8}, la estimación directa también obtiene resultados sólidos. Con \texttt{success\_rate} bajo alcanza un 62.30\% de éxito. Con \texttt{success\_rate} medio obtiene un 92.72\%, y con \texttt{success\_rate} alto un 87.60\%. Estos valores son muy cercanos a los de iteración de valor, lo que confirma que el modelo estimado reproduce adecuadamente la dinámica del entorno.
 
@@ -610,7 +630,7 @@ Episodios por evaluación de convergencia & 200 \\
 Intervalo de evaluación en \texttt{4x4} & 1,000 episodios \\
 Intervalo de evaluación en \texttt{8x8} & 5,000 episodios \\
 Umbral de convergencia & 70\% de éxito en política greedy \\
-Semillas & 0, 1, 2, 3, 4 \\
+seeds & 0, 1, 2, 3, 4 \\
 \bottomrule
 \end{tabular}
 \caption{Hiperparámetros utilizados en los experimentos de Q-Learning.}
@@ -620,7 +640,7 @@ Semillas & 0, 1, 2, 3, 4 \\
 
 \subsection{Resultados de Q-Learning}
 
-La Tabla~\ref{tab:qlearning-results} muestra los resultados agregados obtenidos para Q-Learning. Cada configuración se ha ejecutado con cinco semillas distintas. La columna de convergencia indica cuántas de las cinco ejecuciones alcanzaron el umbral de éxito definido durante las evaluaciones periódicas sin exploración.
+La Tabla~\ref{tab:qlearning-results} muestra los resultados agregados obtenidos para Q-Learning. Cada configuración se ha ejecutado con cinco seeds distintas. La columna de convergencia indica cuántas de las cinco ejecuciones alcanzaron el umbral de éxito definido durante las evaluaciones periódicas sin exploración.
 
 \begin{table}[H]
 \centering
@@ -692,11 +712,11 @@ La convergencia se considera alcanzada cuando la política greedy obtiene al men
 
 \subsection{Análisis de Q-Learning}
 
-Los resultados muestran que Q-Learning es capaz de aprender políticas útiles en \texttt{FrozenLake-v1} en modo estocástico. El algoritmo obtiene buenos resultados en varias configuraciones, aunque su comportamiento depende claramente del tamaño del mapa, del nivel de estocasticidad y de la semilla utilizada.
+Los resultados muestran que Q-Learning es capaz de aprender políticas útiles en \texttt{FrozenLake-v1} en modo estocástico. El algoritmo obtiene buenos resultados en varias configuraciones, aunque su comportamiento depende claramente del tamaño del mapa, del nivel de estocasticidad y de la seed utilizada.
 
-En el mapa \texttt{4x4}, las configuraciones con \texttt{success\_rate} bajo y medio presentan resultados relativamente estables, con éxitos medios del 71.34\% y 69.50\%, respectivamente. Además, las cinco semillas convergen en ambos casos. Sin embargo, el caso de \texttt{success\_rate} alto muestra una desviación estándar muy elevada, de 34.44 puntos porcentuales. Esto indica que algunas ejecuciones aprenden una política muy buena, cercana al 89\% de éxito, mientras que otras quedan atrapadas en políticas claramente subóptimas. Por tanto, aunque el entorno sea más determinista, Q-Learning sigue siendo sensible a la exploración inicial y a la aleatoriedad de la experiencia recogida.
+En el mapa \texttt{4x4}, las configuraciones con \texttt{success\_rate} bajo y medio presentan resultados relativamente estables, con éxitos medios del 71.34\% y 69.50\%, respectivamente. Además, las cinco seeds convergen en ambos casos. Sin embargo, el caso de \texttt{success\_rate} alto muestra una desviación estándar muy elevada, de 34.44 puntos porcentuales. Esto indica que algunas ejecuciones aprenden una política muy buena, cercana al 89\% de éxito, mientras que otras quedan atrapadas en políticas claramente subóptimas. Por tanto, aunque el entorno sea más determinista, Q-Learning sigue siendo sensible a la exploración inicial y a la aleatoriedad de la experiencia recogida.
 
-En el mapa \texttt{8x8}, el comportamiento es más informativo desde el punto de vista de escalabilidad. Con \texttt{success\_rate} bajo, el éxito medio es del 57.16\% y solo 2 de las 5 ejecuciones alcanzan el umbral de convergencia. Este resultado es coherente con la dificultad del caso: el mapa es más grande, la recompensa sigue siendo escasa y la acción seleccionada tiene una probabilidad baja de ejecutarse correctamente. En cambio, para \texttt{success\_rate} medio y alto, el algoritmo converge en las cinco semillas y obtiene resultados muy estables. El mejor resultado medio aparece con \texttt{success\_rate} medio, alcanzando un 92.70\% de éxito, mientras que con \texttt{success\_rate} alto se obtiene un 86.96\%.
+En el mapa \texttt{8x8}, el comportamiento es más informativo desde el punto de vista de escalabilidad. Con \texttt{success\_rate} bajo, el éxito medio es del 57.16\% y solo 2 de las 5 ejecuciones alcanzan el umbral de convergencia. Este resultado es coherente con la dificultad del caso: el mapa es más grande, la recompensa sigue siendo escasa y la acción seleccionada tiene una probabilidad baja de ejecutarse correctamente. En cambio, para \texttt{success\_rate} medio y alto, el algoritmo converge en las cinco seeds y obtiene resultados muy estables. El mejor resultado medio aparece con \texttt{success\_rate} medio, alcanzando un 92.70\% de éxito, mientras que con \texttt{success\_rate} alto se obtiene un 86.96\%.
 
 Respecto al tiempo de entrenamiento, el tamaño del mapa tiene un impacto claro. En \texttt{4x4}, los entrenamientos duran entre 2.89 y 4.17 segundos de media. En \texttt{8x8}, los tiempos aumentan considerablemente, llegando hasta 86.10 segundos en el caso de \texttt{success\_rate} bajo. Esto confirma que Q-Learning escala peor a medida que aumenta el espacio de estados y que requiere más interacción con el entorno para aprender políticas útiles.
 
@@ -705,6 +725,213 @@ La nueva medición de convergencia mediante evaluaciones periódicas sin explora
 En conjunto, Q-Learning ofrece buenos resultados, pero requiere una parametrización cuidadosa. La tasa de aprendizaje, el decaimiento de $\epsilon$ y el número de episodios son factores críticos para evitar políticas subóptimas. Además, los resultados muestran que la evaluación de convergencia debe realizarse sobre la política greedy, sin exploración, para reflejar correctamente la calidad de la política aprendida.
 
 % ============================================================
+% ALGORITMO 4: REINFORCE
+% ============================================================
+% Esta sección sigue exactamente la misma estructura que la sección
+% de Q-Learning. Las celdas marcadas con [XX.XX] deben rellenarse
+% con los resultados reales una vez ejecutado reinforce.py.
+% ============================================================
+
+\section{Algoritmo 4: REINFORCE}
+
+\subsection{Descripción del algoritmo}
+
+REINFORCE es un algoritmo de aprendizaje por refuerzo \emph{model-free} basado en el \emph{gradiente de política}. A diferencia de Q-Learning, que aprende implícitamente la política maximizando una función de valor acción-estado, REINFORCE parametriza directamente la política $\pi_\theta(a \mid s)$ y actualiza sus parámetros mediante ascenso por gradiente de la recompensa esperada.
+
+En esta implementación, la política se representa como una tabla de parámetros $\theta \in \mathbb{R}^{|S| \times |A|}$ y la probabilidad de cada acción se obtiene mediante la función \emph{softmax}:
+
+\[
+\pi_\theta(a \mid s) = \frac{\exp(\theta_{s,a})}{\sum_{a'} \exp(\theta_{s,a'})}
+\]
+
+Para cada episodio completo, se recoge una trayectoria $\tau = (s_0, a_0, r_1, s_1, a_1, r_2, \dots, s_{T-1}, a_{T-1}, r_T)$ muestreando acciones según la política actual. Una vez finalizado el episodio, se calculan los retornos descontados:
+
+\[
+G_t = \sum_{k=0}^{T-t-1} \gamma^k \, r_{t+k+1}
+\]
+
+y se actualizan los parámetros aplicando el teorema del gradiente de política:
+
+\[
+\theta \leftarrow \theta + \alpha \, (G_t - b) \, \nabla_\theta \log \pi_\theta(a_t \mid s_t)
+\]
+
+donde:
+
+\begin{itemize}
+    \item $G_t$ es el retorno descontado desde el instante $t$.
+    \item $b$ es una \emph{baseline} que reduce la varianza del gradiente sin introducir sesgo.
+    \item $\alpha$ es la tasa de aprendizaje.
+    \item $\gamma$ es el factor de descuento.
+\end{itemize}
+
+Para la política \emph{softmax} tabular, el gradiente del logaritmo de la política tiene una forma cerrada particularmente simple:
+
+\[
+\nabla_{\theta_{s,a}} \log \pi_\theta(a \mid s) = \mathbb{1}[a' = a] - \pi_\theta(a' \mid s)
+\]
+
+lo que permite actualizar toda la fila $\theta_{s, \cdot}$ de manera vectorizada por cada paso de la trayectoria.
+
+\subsection{Baseline para reducción de varianza}
+
+La señal de recompensa en \texttt{FrozenLake-v1} es extremadamente escasa: el agente solo recibe $r = 1$ al alcanzar la meta y $r = 0$ en cualquier otro caso. En estas condiciones, el gradiente de REINFORCE presenta una varianza muy alta, ya que la gran mayoría de episodios producen retornos nulos y los pocos episodios exitosos generan actualizaciones de gran magnitud.
+
+Para mitigar este problema, se ha incorporado una \emph{baseline} global que estima la recompensa media esperada por episodio mediante una media móvil exponencial:
+
+\[
+b \leftarrow \beta \cdot b + (1 - \beta) \cdot G_0
+\]
+
+donde $\beta = 0.99$ y $G_0$ es el retorno inicial del episodio recién completado. Esta baseline se resta de cada retorno antes de calcular el gradiente, transformándolo en una \emph{ventaja}:
+
+\[
+A_t = G_t - b
+\]
+
+De esta forma, la actualización refuerza las acciones que conducen a episodios con retorno superior a la media histórica y debilita aquellas que conducen a retornos inferiores. Se ha optado por una baseline global móvil en lugar de la media de retornos por episodio porque, debido a la recompensa escasa, dentro de un mismo episodio todos los retornos descontados suelen tener el mismo signo, lo que anularía la señal de aprendizaje al centrarlos en cero.
+
+\subsection{Hiperparámetros de REINFORCE}
+
+Los hiperparámetros finales utilizados han sido los siguientes:
+
+\begin{table}[H]
+\centering
+\begin{tabular}{lc}
+\toprule
+\textbf{Parámetro} & \textbf{Valor} \\
+\midrule
+$\alpha$ & 0.001 \\
+$\gamma$ & 0.99 \\
+Baseline decay $\beta$ & 0.99 \\
+Episodios en \texttt{4x4} & 200,000 \\
+Episodios en \texttt{8x8} & 500,000 \\
+Máximo de pasos en \texttt{4x4} & 100 \\
+Máximo de pasos en \texttt{8x8} & 200 \\
+Episodios de evaluación final & 1,000 \\
+Episodios por evaluación de convergencia & 200 \\
+Intervalo de evaluación en \texttt{4x4} & 2,000 episodios \\
+Intervalo de evaluación en \texttt{8x8} & 10,000 episodios \\
+Umbral de convergencia & 70\% de éxito en política greedy \\
+seeds & 0, 1, 2, 3, 4 \\
+\bottomrule
+\end{tabular}
+\caption{Hiperparámetros utilizados en los experimentos de REINFORCE.}
+\label{tab:reinforce-hyperparams}
+\end{table}
+
+La tasa de aprendizaje $\alpha = 0.001$ es mucho menor que la utilizada en Q-Learning ($\alpha = 0.05$). Esto se debe a que en REINFORCE el gradiente se aplica directamente sobre los parámetros de la política y, dada la alta varianza de los retornos, valores mayores de $\alpha$ producen oscilaciones que destruyen la política aprendida. El número de episodios también es notablemente superior al utilizado en Q-Learning, ya que el aprendizaje basado en gradiente de política con recompensa escasa requiere un volumen mucho mayor de experiencia para alcanzar políticas competitivas.
+
+\subsection{Evaluación de la política}
+
+A diferencia de Q-Learning, donde existe una correspondencia directa entre la política greedy y la función de valor aprendida, en REINFORCE la política aprendida es intrínsecamente estocástica. Sin embargo, para comparar de forma equivalente con los otros tres métodos, durante la evaluación se utiliza la política greedy determinista inducida por los parámetros:
+
+\[
+\pi_{\text{eval}}(s) = \arg\max_a \theta_{s,a}
+\]
+
+Esto permite medir el rendimiento bajo el mismo criterio que el resto de algoritmos del estudio. La evaluación periódica de convergencia también utiliza esta política greedy, considerando una ejecución como convergida cuando alcanza al menos el 70\% de éxito en una evaluación intermedia.
+
+\subsection{Resultados de REINFORCE}
+
+La Tabla~\ref{tab:reinforce-results} muestra los resultados agregados obtenidos para REINFORCE. Cada configuración se ha ejecutado con cinco seeds distintas.
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lcccccc}
+\toprule
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Éxito medio (\%)} & \textbf{Std (\%)} & \textbf{Mejor (\%)} & \textbf{Peor (\%)} & \textbf{Convergidas} \\
+\midrule
+4x4 & Bajo  & 72.10 & 1.25 & 72.80 & 69.60 & 5/5 \\
+4x4 & Medio & 51.82 & 0.79 & 53.40 & 51.40 & 0/5 \\
+4x4 & Alto  & 88.96 & 0.08 & 89.10 & 88.90 & 5/5 \\
+8x8 & Bajo  & 49.90 & 7.94 & 57.70 & 34.60 & 0/5 \\
+8x8 & Medio & 55.94 & 0.96 & 57.10 & 54.60 & 0/5 \\
+8x8 & Alto  & 86.82 & 0.07 & 86.90 & 86.70 & 5/5 \\
+\bottomrule
+\end{tabular}
+}
+\caption{Resultados agregados de REINFORCE.}
+\label{tab:reinforce-results}
+\end{table}
+
+\subsection{Tiempos de entrenamiento de REINFORCE}
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Tiempo medio (s)} & \textbf{Mejor tiempo (s)} & \textbf{Peor tiempo (s)} \\
+\midrule
+4x4 & Bajo  & 28.74 & 28.09 & 29.34 \\
+4x4 & Medio & 27.04 & 25.91 & 28.01 \\
+4x4 & Alto  & 26.07 & 25.70 & 26.40 \\
+8x8 & Bajo  & 244.91 & 242.39 & 247.74 \\
+8x8 & Medio & 244.41 & 241.80 & 249.12 \\
+8x8 & Alto  & 211.04 & 209.10 & 213.29 \\
+\bottomrule
+\end{tabular}
+}
+\caption{Tiempos medios de entrenamiento para REINFORCE.}
+\label{tab:reinforce-times}
+\end{table}
+
+\subsection{Convergencia de REINFORCE}
+
+Al igual que en Q-Learning, la convergencia de REINFORCE no se mide directamente sobre los episodios de entrenamiento, ya que durante el entrenamiento las acciones se muestrean estocásticamente según la política \emph{softmax} actual. Para obtener una medida representativa de la calidad real de la política aprendida, se evalúa periódicamente la política greedy inducida por los parámetros $\theta$, sin muestreo aleatorio.
+
+La convergencia se considera alcanzada cuando dicha política greedy obtiene al menos un 70\% de éxito en una evaluación intermedia. Para el mapa \texttt{4x4}, la política se evalúa cada 2000 episodios. Para el mapa \texttt{8x8}, la evaluación se realiza cada 10000 episodios.
+
+\begin{table}[H]
+\centering
+\resizebox{\textwidth}{!}{
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Episodio medio de convergencia} & \textbf{Éxito medio en convergencia (\%)} & \textbf{Runs convergidas} \\
+\midrule
+4x4 & Bajo  & 42000.00 & 71.70 & 5/5 \\
+4x4 & Medio & - & - & 0/5 \\
+4x4 & Alto  & 2400.00 & 84.60 & 5/5 \\
+8x8 & Bajo  & - & - & 0/5 \\
+8x8 & Medio & - & - & 0/5 \\
+8x8 & Alto  & 14000.00 & 87.00 & 5/5 \\
+\bottomrule
+\end{tabular}
+}
+\caption{Convergencia observada durante el entrenamiento de REINFORCE mediante evaluaciones greedy periódicas.}
+\label{tab:reinforce-convergence}
+\end{table}
+
+\subsection{Análisis de resultados: REINFORCE}
+
+Los resultados muestran que REINFORCE es capaz de aprender políticas útiles en \texttt{FrozenLake-v1} en modo estocástico, aunque su comportamiento difiere notablemente del de los métodos basados en valor. Como algoritmo libre de modelo basado en gradiente de política, REINFORCE comparte con Q-Learning la propiedad de no requerir conocimiento previo del entorno, pero su mecanismo de aprendizaje y sus características de convergencia son distintos.
+
+En el mapa \texttt{4x4}, el algoritmo alcanza un éxito medio del 72.10\% con \texttt{success\_rate} bajo, un 51.82\% con \texttt{success\_rate} medio y un 88.96\% con \texttt{success\_rate} alto. La desviación estándar observada refleja la sensibilidad característica de los métodos basados en gradiente de política a la trayectoria inicial de exploración: las primeras trayectorias exitosas determinan en gran medida hacia qué política converge el algoritmo, lo que introduce variabilidad entre seeds. De hecho, esta inestabilidad se evidencia en la configuración media, donde ninguna de las seeds logró alcanzar el umbral estricto de convergencia, quedando estancadas en óptimos subóptimos.
+
+En el mapa \texttt{8x8}, la dificultad aumenta considerablemente, especialmente en las configuraciones de \texttt{success\_rate} bajo (49.90\%) y medio (55.94\%), donde el algoritmo fue incapaz de convergir en el límite de episodios establecido. Esto es coherente con la teoría: en mapas grandes, la probabilidad de alcanzar la meta de forma puramente exploratoria es muy baja, por lo que la baseline tarda más en estabilizarse y la señal de gradiente es muy ruidosa hasta que el algoritmo descubre trayectorias exitosas con frecuencia suficiente. Por contra, en \texttt{success\_rate} alto (86.82\%), donde las acciones son más fiables, REINFORCE consigue aprender políticas competitivas y converger rápidamente (media de 14,000 episodios).
+
+Respecto al tiempo de entrenamiento, REINFORCE es claramente el algoritmo más costoso del estudio. En el mapa \texttt{4x4} los tiempos rondan los 26.07 a 28.74 segundos, y en \texttt{8x8} pueden superar los 244.91 segundos por seed. Esto se debe a dos factores combinados: en primer lugar, el número de episodios necesarios es del orden de cuatro a quince veces superior al utilizado en Q-Learning; en segundo lugar, cada paso de actualización requiere recalcular la distribución \emph{softmax} y actualizar toda la fila de parámetros del estado visitado, lo que añade un coste constante por transición.
+
+Una observación importante es la diferencia entre el rendimiento de la política greedy y el de la política estocástica que REINFORCE optimiza realmente. Durante el entrenamiento, el algoritmo ajusta los parámetros $\theta$ para maximizar la recompensa esperada bajo $\pi_\theta(a \mid s) = \mathrm{softmax}(\theta_s)$. Sin embargo, dado que la masa de probabilidad raramente se concentra completamente sobre una sola acción, la política estocástica muestreada en cada paso introduce ruido adicional que reduce la tasa de éxito respecto a la versión greedy. Para garantizar una comparación justa con los otros métodos, en la evaluación se utiliza siempre la política greedy.
+
+El comportamiento de REINFORCE en \texttt{FrozenLake-v1} ilustra el principal punto débil de los métodos de gradiente de política en entornos con recompensa escasa: la varianza del gradiente es extremadamente alta cuando la gran mayoría de los episodios producen retorno cero. La introducción de una baseline mitiga el problema parcialmente, pero no elimina la necesidad de un volumen muy grande de experiencia para obtener políticas robustas. En esto se diferencia claramente de los métodos basados en modelo (iteración de valor y estimación directa), que aprovechan la estructura del MDP para propagar información de valor de forma mucho más eficiente.
+
+\subsection{Comparación preliminar con los otros métodos}
+
+REINFORCE comparte con Q-Learning su naturaleza de método libre de modelo y basado en interacción episódica con el entorno. Sin embargo, mientras que Q-Learning estima la función de valor acción-estado y deriva de ella una política implícita, REINFORCE optimiza directamente los parámetros de la política. Esta diferencia conceptual se traduce en dos implicaciones prácticas observadas en este estudio:
+
+\begin{itemize}
+    \item \textbf{Eficiencia de la muestra:} REINFORCE requiere un volumen de experiencia masivamente superior. Mientras que Q-Learning suele converger en decenas de miles de episodios, REINFORCE ha necesitado 200,000 episodios para el mapa \texttt{4x4} y 500,000 para el \texttt{8x8}. Esta ineficiencia es crítica en configuraciones de recompensa escasa o estocasticidad media (como \texttt{4x4 medio} o \texttt{8x8 bajo/medio}), donde el algoritmo no logró converger en ninguna de las 5 semillas evaluadas (\texttt{num\_converged\_runs} = 0).
+    
+    \item \textbf{Exploración intrínseca:} REINFORCE produce de forma natural una política completa sin requerir un mecanismo explícito como $\epsilon$-greedy. La exploración emerge de la estocasticidad de la política \emph{softmax}. No obstante, los resultados sugieren que esta exploración "pasiva" es insuficiente en mapas grandes (\texttt{8x8}) a menos que el \texttt{success\_rate} sea muy alto (90\%), donde la señal de recompensa es lo bastante frecuente como para orientar el gradiente antes de que la política colapse en un óptimo local.
+\end{itemize}
+
+En comparación con iteración de valor y estimación directa, REINFORCE es drásticamente menos eficiente. Los métodos basados en modelo aprovechan la estructura del MDP para propagar información de valor de forma casi instantánea. En contraste, REINFORCE presenta los tiempos de cómputo más elevados de la comparativa, alcanzando una media de \textbf{244.91 segundos} en el mapa \texttt{8x8 bajo}, una cifra órdenes de magnitud superior a la planificación basada en modelo.
+
+No obstante, REINFORCE demuestra una competitividad sorprendente en escenarios de alta fiabilidad (\texttt{success\_rate} alto), alcanzando un \textbf{88.96\%} de éxito en \texttt{4x4} y un \textbf{86.82\%} en \texttt{8x8}. Esto indica que, si bien es un método costoso y sensible a la varianza, su capacidad para optimizar la política directamente le permite hallar soluciones muy robustas una vez que supera la barrera de la exploración inicial. Aunque en este estudio tabular sea menos eficiente, sienta la base de algoritmos modernos como Actor-Critic o PPO, que resuelven estos problemas de varianza mediante el uso de funciones de ventaja y arquitecturas neuronales.
+% ============================================================
 \section{Comparación global de algoritmos}
 
 \subsection{Comparación de porcentaje de éxito}
@@ -712,16 +939,16 @@ En conjunto, Q-Learning ofrece buenos resultados, pero requiere una parametrizac
 \begin{table}[H]
 \centering
 \resizebox{\textwidth}{!}{
-\begin{tabular}{llccc}
+\begin{tabular}{llcccc}
 \toprule
-\textbf{Mapa} & \textbf{Success rate} & \textbf{Iteración de valor} & \textbf{Estimación directa} & \textbf{Q-Learning} \\
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Iteración de valor} & \textbf{Estimación directa} & \textbf{Q-Learning} & \textbf{REINFORCE} \\
 \midrule
-4x4 & Bajo  & 72.90 & 73.54 & 71.34 \\
-4x4 & Medio & 69.92 & 69.92 & 69.50 \\
-4x4 & Alto  & 89.16 & 89.08 & 61.12 \\
-8x8 & Bajo  & 62.72 & 62.30 & 57.16 \\
-8x8 & Medio & 92.76 & 92.72 & 92.70 \\
-8x8 & Alto  & 87.56 & 87.60 & 86.96 \\
+4x4 & Bajo  & 72.90 & 73.54 & 71.34 & 72.10 \\
+4x4 & Medio & 69.92 & 69.92 & 69.50 & 51.82 \\
+4x4 & Alto  & 89.16 & 89.08 & 61.12 & 88.96 \\
+8x8 & Bajo  & 62.72 & 62.30 & 57.16 & 49.90 \\
+8x8 & Medio & 92.76 & 92.72 & 92.70 & 55.94 \\
+8x8 & Alto  & 87.56 & 87.60 & 86.96 & 86.82 \\
 \bottomrule
 \end{tabular}
 }
@@ -734,16 +961,16 @@ En conjunto, Q-Learning ofrece buenos resultados, pero requiere una parametrizac
 \begin{table}[H]
 \centering
 \resizebox{\textwidth}{!}{
-\begin{tabular}{llccc}
+\begin{tabular}{llcccc}
 \toprule
-\textbf{Mapa} & \textbf{Success rate} & \textbf{Iteración de valor} & \textbf{Estimación directa} & \textbf{Q-Learning} \\
+\textbf{Mapa} & \textbf{Success rate} & \textbf{Iteración de valor} & \textbf{Estimación directa} & \textbf{Q-Learning} & \textbf{REINFORCE} \\
 \midrule
-4x4 & Bajo  & 0.015278 & 0.82 & 4.17 \\
-4x4 & Medio & 0.006106 & 0.73 & 3.66 \\
-4x4 & Alto  & 0.001230 & 0.68 & 2.89 \\
-8x8 & Bajo  & 0.081463 & 5.86 & 86.10 \\
-8x8 & Medio & 0.050090 & 4.52 & 54.40 \\
-8x8 & Alto  & 0.008050 & 2.89 & 36.29 \\
+4x4 & Bajo  & 0.015278 & 0.82 & 4.17 & 28.74 \\
+4x4 & Medio & 0.006106 & 0.73 & 3.66 & 27.04 \\
+4x4 & Alto  & 0.001230 & 0.68 & 2.89 & 26.07 \\
+8x8 & Bajo  & 0.081463 & 5.86 & 86.10 & 244.91 \\
+8x8 & Medio & 0.050090 & 4.52 & 54.40 & 244.41 \\
+8x8 & Alto  & 0.008050 & 2.89 & 36.29 & 211.04 \\
 \bottomrule
 \end{tabular}
 }
@@ -773,28 +1000,28 @@ La Figura~\ref{fig:time-comparison} muestra la comparación del tiempo medio de 
 
 \subsection{Comparación cualitativa}
 
-Los tres algoritmos presentan comportamientos claramente diferenciados. Iteración de valor obtiene políticas muy estables y con un coste computacional extremadamente bajo, pero parte de una ventaja importante: dispone del modelo exacto del entorno. Por este motivo, sus resultados representan una referencia cercana al rendimiento óptimo alcanzable en cada configuración.
+Los cuatro algoritmos presentan comportamientos claramente diferenciados. Iteración de valor obtiene políticas muy estables y con un coste computacional extremadamente bajo, pero parte de una ventaja importante: dispone del modelo exacto del entorno. Por este motivo, sus resultados representan una referencia cercana al rendimiento óptimo alcanzable en cada configuración.
 
-La estimación directa obtiene resultados prácticamente equivalentes a los de iteración de valor. Esto indica que el modelo estimado mediante muestreo reproduce correctamente la dinámica del entorno. Su principal diferencia respecto a iteración de valor es el coste adicional de estimar el modelo. Aun así, este coste sigue siendo muy inferior al de Q-Learning en mapas grandes.
+La estimación directa obtiene resultados prácticamente equivalentes a los de iteración de valor. Esto indica que el modelo estimado mediante muestreo reproduce correctamente la dinámica del entorno. Su principal diferencia respecto a iteración de valor es el coste adicional de estimar el modelo. Aun así, este coste sigue siendo muy inferior al de los métodos libres de modelo en mapas grandes.
 
 Q-Learning, en cambio, no necesita conocer ni estimar explícitamente el modelo del entorno. Esta es su principal ventaja conceptual. Sin embargo, necesita muchos más episodios de interacción para aprender una política competitiva. Además, presenta mayor sensibilidad a la semilla y a los hiperparámetros, especialmente en configuraciones como \texttt{4x4} con \texttt{success\_rate} alto, donde la desviación estándar es muy elevada.
 
-En términos de rendimiento final, los tres métodos son competitivos en algunas configuraciones, especialmente en \texttt{8x8} con \texttt{success\_rate} medio. Sin embargo, desde el punto de vista de estabilidad y eficiencia, los métodos basados en modelo son claramente superiores cuando el modelo real está disponible o puede estimarse con buena cobertura.
+Por su parte, REINFORCE comparte con Q-Learning la ventaja de ser libre de modelo, pero aborda el problema optimizando directamente la política parametrizada. Cualitativamente, es el método más dependiente de un volumen masivo de experiencia. Mientras Q-Learning explora explícitamente mediante $\epsilon$-greedy, REINFORCE depende de la estocasticidad de su política \emph{softmax}. En entornos de recompensa escasa como este, dicha exploración pasiva genera gradientes con muchísima varianza, lo que lo convierte en el algoritmo más inestable de la comparativa, siendo incapaz de convergir en configuraciones de dificultad intermedia.
+
+En términos de rendimiento final, los cuatro métodos pueden ser competitivos. Sin embargo, desde el punto de vista de estabilidad computacional y eficiencia de la muestra, los métodos basados en modelo son indiscutiblemente superiores cuando el modelo real está disponible o puede estimarse con buena cobertura.
 
 % ============================================================
 \section{Discusión general}
 
-Los resultados experimentales confirman varias de las hipótesis iniciales. En primer lugar, el aumento del tamaño del mapa incrementa la complejidad del problema, especialmente para Q-Learning. Este algoritmo necesita muchos más episodios en \texttt{8x8} que en \texttt{4x4}, y aun así presenta mayor variabilidad en algunas configuraciones. En cambio, iteración de valor y estimación directa escalan mejor en estos tamaños de mapa porque realizan planificación sobre un modelo.
+Los resultados experimentales confirman varias de las hipótesis iniciales. En primer lugar, el aumento del tamaño del mapa incrementa la complejidad del problema para los métodos libres de modelo. Q-Learning necesita muchos más episodios en \texttt{8x8} que en \texttt{4x4}. Este efecto es aún más drástico en REINFORCE, donde el mapa \texttt{8x8} multiplicó dramáticamente el tiempo de entrenamiento (llegando a casi 250 segundos) y provocó la falta de convergencia en configuraciones de baja y media fiabilidad. En cambio, iteración de valor y estimación directa escalan mucho mejor en estos tamaños porque realizan planificación sobre el modelo completo del MDP.
 
-Respecto al efecto del \texttt{success\_rate}, se observa que los casos con acciones más fiables suelen requerir menos iteraciones de planificación y menos tiempo de entrenamiento. Esto es especialmente claro en iteración de valor y estimación directa, donde el número de iteraciones disminuye notablemente al pasar de \texttt{success\_rate} bajo a alto. En Q-Learning también se observa una reducción del tiempo de convergencia en \texttt{8x8}.
+Respecto al efecto del \texttt{success\_rate}, se observa que los casos con acciones más fiables suelen requerir menos iteraciones de planificación y menos tiempo de entrenamiento. Esto es muy claro en iteración de valor y estimación directa. En REINFORCE, un \texttt{success\_rate} alto resultó ser un requisito casi indispensable para lograr la convergencia de forma consistente en el mapa grande (\texttt{8x8 alto}), ya que un mayor determinismo ayuda a reducir la extrema varianza de las actualizaciones del gradiente.
 
-Un resultado interesante es que el mejor porcentaje de éxito no siempre aparece con \texttt{success\_rate} alto. En el mapa \texttt{8x8}, los tres algoritmos obtienen su mejor rendimiento con \texttt{success\_rate} medio. Esto puede deberse a que cierto grado de estocasticidad permite que las políticas sean menos dependientes de trayectorias muy concretas, mientras que un entorno casi determinista puede favorecer políticas más cortas pero no necesariamente con mayor probabilidad final de éxito.
+Un resultado interesante es la divergencia sobre dónde se alcanza el mejor porcentaje de éxito. Para iteración de valor, estimación directa y Q-Learning en el mapa \texttt{8x8}, el mejor rendimiento se obtiene a menudo con \texttt{success\_rate} medio. Esto sugiere que cierto grado de estocasticidad permite que las políticas sean menos dependientes de trayectorias únicas y estrechas. Por el contrario, REINFORCE obtiene sus mejores resultados indiscutibles con \texttt{success\_rate} alto (88.96\% en \texttt{4x4} y 86.82\% en \texttt{8x8}), evidenciando que los métodos de gradiente de política tabular sufren enormemente si el entorno añade demasiado "ruido" a las trayectorias exitosas.
 
-La comparación entre métodos basados en modelo y métodos libres de modelo muestra una diferencia clara. Iteración de valor y estimación directa son mucho más estables y eficientes. Q-Learning tiene la ventaja de no requerir modelo, pero necesita mucha más interacción con el entorno. Esta diferencia es especialmente relevante en entornos con recompensa escasa, como FrozenLake, donde el agente recibe recompensa positiva solo al alcanzar la meta.
+La comparación entre métodos basados en modelo y libres de modelo muestra una brecha de eficiencia insalvable en este entorno particular. La estimación directa muestra un comportamiento muy próximo a iteración de valor gracias a la obtención de un modelo con cobertura completa. En el extremo opuesto, la recompensa escasa (solo +1 al final del laberinto) castiga severamente a Q-Learning y, de forma aún más punitiva, a REINFORCE.
 
-La estimación directa muestra un comportamiento muy próximo a iteración de valor. Esto se explica porque el modelo estimado tiene cobertura completa y un error de transición muy bajo. Por tanto, una vez estimado correctamente el modelo, la planificación produce políticas casi equivalentes a las obtenidas con el modelo exacto.
-
-En conjunto, los experimentos muestran que la disponibilidad del modelo es un factor decisivo. Si el modelo exacto está disponible, iteración de valor es la opción más eficiente. Si el modelo no está disponible pero se puede estimar con buena cobertura, la estimación directa ofrece un compromiso muy sólido. Si no se dispone de modelo ni de una forma directa de estimarlo, Q-Learning sigue siendo aplicable, pero requiere más episodios, más ajuste de hiperparámetros y presenta mayor variabilidad.
+En conjunto, los experimentos muestran que la disponibilidad del modelo es un factor decisivo. Si el modelo exacto está disponible, iteración de valor es la opción más eficiente. Si no está disponible pero se puede estimar, la estimación directa ofrece un compromiso excelente. Entre los métodos libres de modelo, Q-Learning es más eficiente en muestras que REINFORCE para este entorno tabular, aunque REINFORCE ofrezca una formulación más elegante para extenderse a espacios continuos en problemas futuros.
 
 % ============================================================
 \section{Conclusiones}
@@ -802,21 +1029,65 @@ En conjunto, los experimentos muestran que la disponibilidad del modelo es un fa
 A partir de los experimentos realizados, se pueden extraer las siguientes conclusiones:
 
 \begin{itemize}
-    \item Los tres algoritmos son capaces de obtener políticas útiles en \texttt{FrozenLake-v1} en modo estocástico.
+    \item Los cuatro algoritmos son capaces de obtener políticas útiles en \texttt{FrozenLake-v1} en modo estocástico, aunque con requisitos computacionales y niveles de estabilidad muy distintos.
     \item Iteración de valor es el método más eficiente cuando el modelo exacto del entorno está disponible.
     \item La estimación directa obtiene resultados muy similares a iteración de valor cuando el modelo estimado tiene buena cobertura y bajo error de transición.
-    \item Q-Learning es el método más general, ya que no necesita conocer ni estimar explícitamente el modelo, pero requiere muchos más episodios de entrenamiento.
+    \item Q-Learning es una alternativa sólida cuando no se dispone de modelo, aunque requiere muchos más episodios de entrenamiento y ajuste de hiperparámetros.
+    \item REINFORCE, al optimizar directamente la política, elimina la necesidad de exploración explícita, pero resulta ser el método más costoso e inestable en este entorno de recompensa escasa, requiriendo cientos de miles de episodios y fallando en convergir en configuraciones de dificultad media.
     \item Los métodos basados en modelo presentan una estabilidad mucho mayor entre ejecuciones.
-    \item El aumento del tamaño del mapa incrementa claramente el coste de entrenamiento, especialmente en Q-Learning.
-    \item El \texttt{success\_rate} afecta tanto al rendimiento final como al tiempo de convergencia. En general, una mayor fiabilidad de las acciones reduce el número de iteraciones o episodios necesarios.
-    \item En algunas configuraciones, especialmente en \texttt{8x8}, el mejor rendimiento se obtiene con \texttt{success\_rate} medio y no con el valor más alto.
-    \item La recompensa escasa de FrozenLake dificulta especialmente el aprendizaje libre de modelo, ya que el agente recibe poca señal durante la exploración.
+    \item El aumento del tamaño del mapa incrementa exponencialmente el coste de entrenamiento de los métodos libres de modelo (Q-Learning y REINFORCE).
+    \item El \texttt{success\_rate} afecta profundamente la dinámica de aprendizaje. Mientras Q-Learning y los métodos de modelo pueden encontrar políticas más robustas en estocasticidad media, REINFORCE depende críticamente de un alto \texttt{success\_rate} para minimizar la varianza del gradiente.
+    \item La recompensa escasa de \texttt{FrozenLake} es el mayor obstáculo para los métodos libres de modelo. Recibir señal solo al final del episodio penaliza fuertemente a Q-Learning y provoca una altísima ineficiencia de muestreo en REINFORCE.
 \end{itemize}
 
-Como recomendación general, si el modelo del entorno está disponible, iteración de valor es la opción preferible. Si el modelo no está disponible pero puede estimarse con suficientes muestras, la estimación directa es una alternativa muy competitiva. Q-Learning resulta más adecuado cuando no se dispone de modelo, aunque requiere una parametrización cuidadosa y un número elevado de episodios.
+Como recomendación general para este tipo de entornos tabulares, si el modelo está disponible, iteración de valor es la opción indiscutible. Si el modelo puede estimarse mediante muestreo, la estimación directa es la mejor alternativa. Si no se puede disponer de un modelo, Q-Learning es preferible por su mejor compromiso entre tiempo y éxito frente a REINFORCE. No obstante, REINFORCE sienta las bases algorítmicas esenciales cuyo valor teórico se despliega realmente al combinarse con redes neuronales en espacios de estados continuos.
 
 % ============================================================
 \appendix
+
+\section{Configuración experimental utilizada para REINFORCE}
+
+\begin{verbatim}
+MAPS = ["4x4", "8x8"]
+
+SUCCESS_RATES = {
+    "bajo": 1.0 / 3.0,
+    "medio": 0.66,
+    "alto": 0.90,
+}
+
+SEEDS = [0, 1, 2, 3, 4]
+
+EPISODES_BY_MAP = {
+    "4x4": 200_000,
+    "8x8": 500_000,
+}
+
+# Evaluación final tras entrenar
+EVAL_EPISODES = 1_000
+
+# Evaluación periódica para medir convergencia
+CONVERGENCE_EVAL_EPISODES = 200
+
+EVAL_INTERVAL_BY_MAP = {
+    "4x4": 2_000,
+    "8x8": 10_000,
+}
+
+ALPHA = 0.001
+GAMMA = 0.99
+
+# El umbral se aplica sobre evaluaciones greedy de la política inducida por theta
+CONVERGENCE_THRESHOLD = 0.70
+
+# Límite de pasos por episodio para evitar trayectorias infinitas en mapas grandes
+# antes de que la política haya aprendido. FrozenLake ya trunca por defecto
+# (100 pasos en 4x4, 200 en 8x8), pero lo mantenemos explícito por claridad.
+MAX_STEPS_BY_MAP = {
+    "4x4": 100,
+    "8x8": 200,
+}
+\end{verbatim}
 
 \section{Configuración experimental utilizada para Q-Learning}
 
@@ -878,22 +1149,24 @@ La estructura del repositorio contiene los scripts de implementación de los alg
 \begin{verbatim}
 project/
 |
-|-- q_learning.py                    # Implementación de Q-Learning
-|-- value_iteration.py               # Implementación de iteración de valor
-|-- model_based.py                   # Implementación de estimación directa
-|-- plot_results.py                  # Script para generar gráficas comparativas
-|-- informe.tex                      # Documento LaTeX del informe
+|-- q_learning.py                # Implementación de Q-Learning
+|-- value_iteration.py           # Implementación de iteración de valor
+|-- model_based.py               # Implementación de estimación directa
+|-- reinforce.py                 # Implementación de REINFORCE (Policy Gradient)
+|-- plot_results.py              # Script para generar gráficas comparativas
+|-- informe.tex                  # Documento LaTeX del informe
 |
-|-- figures/                         # Gráficas generadas
+|-- figures/                     # Gráficas generadas
 |   |-- success_comparison.png
 |   |-- time_comparison_log.png
 |
-|-- results/                         # Resúmenes agregados de todos los métodos
+|-- results/                     # Resúmenes agregados de todos los métodos
 |   |-- qlearning_summary_results.csv
 |   |-- value_iteration_summary_results.csv
 |   |-- model_based_summary_results.csv
+|   |-- reinforce_summary_results.csv
 |
-|-- results_qlearning_final/         # Resultados detallados de Q-Learning
+|-- results_qlearning_final/      # Resultados detallados de Q-Learning
 |   |-- qlearning_individual_results.csv
 |   |-- qlearning_summary_results.csv
 |   |-- qlearning_individual_results.json
@@ -902,7 +1175,7 @@ project/
 |   |-- eval_history_qlearning_{mapa}_{sr}_seed{n}.csv
 |   |-- training_history_qlearning_{mapa}_{sr}_seed{n}.csv
 |
-|-- results_value_iteration/         # Resultados detallados de iteración de valor
+|-- results_value_iteration/      # Resultados detallados de iteración de valor
 |   |-- value_iteration_individual_results.csv
 |   |-- value_iteration_summary_results.csv
 |   |-- value_iteration_individual_results.json
@@ -910,7 +1183,7 @@ project/
 |   |-- policy_value_iteration_{mapa}_{sr}.csv
 |   |-- delta_history_value_iteration_{mapa}_{sr}.csv
 |
-|-- results_model_based/             # Resultados detallados de estimación directa
+|-- results_model_based/          # Resultados detallados de estimación directa
 |   |-- model_based_individual_results.csv
 |   |-- model_based_summary_results.csv
 |   |-- model_based_individual_results.json
@@ -921,7 +1194,14 @@ project/
 |   |-- transition_counts_model_based_{mapa}_{sr}_seed{n}.csv
 |   |-- state_action_counts_model_based_{mapa}_{sr}_seed{n}.csv
 |
-|-- venv/                            # Entorno virtual de Python
+|-- results_reinforce/            # Resultados detallados de REINFORCE
+|   |-- reinforce_individual_results.csv
+|   |-- reinforce_summary_results.csv
+|   |-- reinforce_individual_results.json
+|   |-- reinforce_summary_results.json
+|   |-- history_reinforce_{mapa}_{sr}_seed{n}.csv
+|   |-- eval_history_reinforce_{mapa}_{sr}_seed{n}.csv
+|_
 \end{verbatim}
 
 \subsection{Descripción de archivos principales}
@@ -933,15 +1213,19 @@ project/
     
     \item \textbf{model\_based.py}: Implementa estimación directa mediante muestreo de transiciones y posterior planificación con iteración de valor sobre el modelo estimado.
     
+    \item \textbf{reinforce.py}: Implementa el algoritmo REINFORCE (Gradiente de Política) utilizando una política parametrizada con \emph{softmax} y una línea de base (\emph{baseline}) para reducir la varianza.
+    
     \item \textbf{plot\_results.py}: Script para generar las gráficas comparativas de porcentaje de éxito y tiempo de cómputo a partir de los archivos CSV de resumen.
     
-    \item \textbf{results/}: Contiene los archivos CSV de resumen agregados de los tres métodos, utilizados para la comparación global.
+    \item \textbf{results/}: Contiene los archivos CSV de resumen agregados de los cuatro métodos, utilizados para la comparación global.
     
     \item \textbf{results\_qlearning\_final/}: Contiene todos los resultados individuales de Q-Learning, incluyendo historiales de entrenamiento, evaluaciones periódicas y métricas por semilla.
     
     \item \textbf{results\_value\_iteration/}: Contiene los resultados de iteración de valor, incluyendo políticas calculadas e historiales de convergencia.
     
     \item \textbf{results\_model\_based/}: Contiene los resultados de estimación directa, incluyendo políticas, historiales de exploración, conteos de transiciones y métricas de calidad del modelo estimado.
+    
+    \item \textbf{results\_reinforce/}: Contiene los resultados de REINFORCE, incluyendo las métricas de éxito, tiempos de ejecución y los historiales de evaluación de la política durante el entrenamiento.
     
     \item \textbf{figures/}: Contiene las gráficas generadas para el análisis comparativo incluidas en el informe.
 \end{itemize}

@@ -16,11 +16,20 @@ FIGURES_DIR.mkdir(exist_ok=True)
 qlearning = pd.read_csv(RESULTS_DIR / "qlearning_summary_results.csv")
 value_iteration = pd.read_csv(RESULTS_DIR / "value_iteration_summary_results.csv")
 direct_estimation = pd.read_csv(RESULTS_DIR / "model_based_summary_results.csv")
+reinforce = pd.read_csv(RESULTS_DIR / "reinforce_summary_results.csv")
 
 
 # =========================
 # NORMALIZAR COLUMNAS
 # =========================
+
+reinforce_plot = pd.DataFrame({
+    "algorithm": "REINFORCE",
+    "map_name": reinforce["map_name"],
+    "success_rate_label": reinforce["success_rate_label"],
+    "success": reinforce["mean_success_percentage"],
+    "time": reinforce["mean_training_time_seconds"],
+})
 
 qlearning_plot = pd.DataFrame({
     "algorithm": "Q-Learning",
@@ -47,7 +56,7 @@ direct_estimation_plot = pd.DataFrame({
 })
 
 df = pd.concat(
-    [value_iteration_plot, direct_estimation_plot, qlearning_plot],
+    [value_iteration_plot, direct_estimation_plot, qlearning_plot, reinforce_plot],
     ignore_index=True
 )
 
@@ -66,6 +75,7 @@ algorithm_order = [
     "Iteración de valor",
     "Estimación directa",
     "Q-Learning",
+    "REINFORCE",
 ]
 
 df["configuration"] = pd.Categorical(
