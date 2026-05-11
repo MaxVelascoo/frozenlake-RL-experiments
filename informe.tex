@@ -22,10 +22,12 @@
 \geometry{margin=2.5cm}
 
 \hypersetup{
+    linkcolor=blue,
+    citecolor=blue,
     colorlinks=true,
     linkcolor=blue,
-    urlcolor=blue,
-    citecolor=blue
+    filecolor=magenta,      
+    urlcolor=cyan
 }
 
 % ============================================================
@@ -52,7 +54,7 @@
 \begin{abstract}
 En esta práctica se estudia el comportamiento de distintos algoritmos de aprendizaje por refuerzo en el entorno \texttt{FrozenLake-v1} de Gymnasium, operando en modo estocástico mediante \texttt{is\_slippery=True}. El objetivo principal es analizar cómo varía el rendimiento de los agentes al modificar el tamaño del mapa, el grado de estocasticidad del entorno y los hiperparámetros del entrenamiento.
 
-El estudio compara cuatro métodos: \textbf{Iteración de valor}, \textbf{Estimación directa}, \textbf{Q-Learning} y \textbf{REINFORCE}. Para cada algoritmo se evalúan distintos tamaños de mapa, diferentes valores de probabilidad de éxito de la acción escogida por el agente y varias ejecuciones independientes. Las métricas principales son el porcentaje de éxito en evaluación, el tiempo de entrenamiento o cómputo, la estabilidad entre seeds y el episodio o iteración aproximada de convergencia.
+El estudio compara cuatro métodos: \textbf{Iteración de valor}, \textbf{Estimación directa}, \textbf{Q-Learning} y \textbf{REINFORCE}. Para cada algoritmo se evalúan distintos tamaños de mapa, diferentes valores de probabilidad de éxito de la acción escogida por el agente y varias ejecuciones independientes. Las métricas principales son el porcentaje de éxito en evaluación, el tiempo de entrenamiento o cómputo, la estabilidad entre seeds y el episodio o iteración aproximada de convergencia. Todo el código fuente, scripts de visualización y datos experimentales están disponibles en el siguiente repositorio: \url{https://github.com/kitus97/frozenlake-RL-experiments}.
 \end{abstract}
 
 \newpage
